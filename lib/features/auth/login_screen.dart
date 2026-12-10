@@ -424,6 +424,9 @@ class _LoginForm extends StatelessWidget {
             controller: emailController,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
+            // Realtime validation (entering-data.md): show format errors as
+            // soon as the user edits the field, not only on submit.
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             decoration: InputDecoration(
               labelText: 'Email',
               hintText: 'ban@example.com',
@@ -607,6 +610,9 @@ class _RegisterForm extends StatelessWidget {
             controller: emailController,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
+            // Realtime validation (entering-data.md): show format errors as
+            // soon as the user edits the field, not only on submit.
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             decoration: InputDecoration(
               labelText: 'Email',
               hintText: 'ban@example.com',
