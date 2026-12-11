@@ -229,6 +229,37 @@ class AppRouter {
   }
 }
 
+/// Back-button policy for the tab shell: on any branch other than the home
+/// (Tổng quan) branch, the system back button returns to the home branch
+/// instead of popping the whole shell and leaving the app. On the home
+/// branch, back exits the app as usual.
+class HomeTabBackScope extends StatelessWidget {
+  final int currentIndex;
+  final int homeIndex;
+  final VoidCallback onReturnHome;
+  final Widget child;
+
+  const HomeTabBackScope({
+    super.key,
+    required this.currentIndex,
+    required this.homeIndex,
+    required this.onReturnHome,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isHome = currentIndex == homeIndex;
+    return PopScope(
+      canPop: isHome,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && !isHome) onReturnHome();
+      },
+      child: child,
+    );
+  }
+}
+
 /// Persistent app shell hosting the 4 tab branches — the PillNavBar mounts
 /// exactly once here and never re-animates when switching tabs; tab content
 /// swaps inside the IndexedStack (each branch keeps its own state/scroll).
@@ -302,28 +333,35 @@ class _AppShellState extends State<_AppShell>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, child) {
-          final t = Curves.easeOutCubic.transform(_controller.value);
-          return Opacity(
-            opacity: 0.6 + 0.4 * t,
-            child: Transform.translate(
-              offset: Offset(_entryDx * (1 - t), 0),
-              child: child,
-            ),
-          );
-        },
-        child: widget.shell, // tab content
-      ),
-      // Same floating pill as the designs; ONE instance for all tabs and
-      // it never moves during the transition.
-      bottomNavigationBar: PillNavBar(
-        current: _current,
-        onDestinationSelected: (destination) => widget.shell.goBranch(
-          destination.index,
-          initialLocation: destination.index == widget.shell.currentIndex,
+    // Back on any non-home tab returns to Tổng quan instead of leaving
+    // the app (see HomeTabBackScope).
+    return HomeTabBackScope(
+      currentIndex: widget.shell.currentIndex,
+      homeIndex: NavDestination.home.index,
+      onReturnHome: () => widget.shell.goBranch(NavDestination.home.index),
+      child: Scaffold(
+        body: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, child) {
+            final t = Curves.easeOutCubic.transform(_controller.value);
+            return Opacity(
+              opacity: 0.6 + 0.4 * t,
+              child: Transform.translate(
+                offset: Offset(_entryDx * (1 - t), 0),
+                child: child,
+              ),
+            );
+          },
+          child: widget.shell, // tab content
+        ),
+        // Same floating pill as the designs; ONE instance for all tabs and
+        // it never moves during the transition.
+        bottomNavigationBar: PillNavBar(
+          current: _current,
+          onDestinationSelected: (destination) => widget.shell.goBranch(
+            destination.index,
+            initialLocation: destination.index == widget.shell.currentIndex,
+          ),
         ),
       ),
     );

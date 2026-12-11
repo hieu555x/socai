@@ -385,7 +385,11 @@ class _DashboardContentState extends State<_DashboardContent> {
         SectionHeader(
           title: 'Giao dịch gần đây',
           actionLabel: 'Xem tất cả',
-          onAction: () => context.push('/transactions'),
+          // go() switches to the real transactions tab (pill nav follows,
+          // tab state preserved). The shell's HomeTabBackScope turns the
+          // system back button into "return to Tổng quan" instead of
+          // leaving the app.
+          onAction: () => context.go('/transactions'),
         ),
         const SizedBox(height: 12),
         if (recent.isEmpty)
