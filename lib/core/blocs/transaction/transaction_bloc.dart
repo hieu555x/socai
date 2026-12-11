@@ -13,6 +13,8 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
   TransactionBloc() : super(const TransactionInitial()) {
     print('[TransactionBloc] Created, initial state: TransactionInitial');
     on<LoadTransactions>(_onLoadTransactions);
+    on<SelectTransactionMonth>(_onSelectTransactionMonth);
+    on<SelectAllTransactions>(_onSelectAllTransactions);
     on<AddTransaction>(_onAddTransaction);
     on<UpdateTransaction>(_onUpdateTransaction);
     on<DeleteTransaction>(_onDeleteTransaction);
@@ -42,6 +44,14 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
   StreamSubscription<AuthState>? _authStateSubscription;
   StreamSubscription<List<Map<String, dynamic>>>? _realtimeSubscription;
   bool _realtimeRetried = false;
+
+  /// Month selected in the UI; preserved across fetches and realtime
+  /// refreshes so changing data does not reset the visible month.
+  DateTime? _selectedMonth;
+
+  /// True while the "Tất cả giao dịch" filter is active; preserved across
+  /// fetches and realtime refreshes like [_selectedMonth].
+  bool _showAllTime = false;
 
   /// True when the session's access-token expiry is in the past.
   bool _isSessionExpired(Session session) {
@@ -131,6 +141,42 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     await _fetchTransactions(emit, silent: false);
   }
 
+  void _onSelectTransactionMonth(
+    SelectTransactionMonth event,
+    Emitter<TransactionState> emit,
+  ) {
+    final month = DateTime(event.month.year, event.month.month);
+    final current = state;
+    if (current is! TransactionLoaded) return;
+
+    _selectedMonth = month;
+    _showAllTime = false;
+    emit(
+      TransactionLoaded(
+        transactions: current.transactions,
+        selectedMonth: month,
+        showAllTime: false,
+      ),
+    );
+  }
+
+  void _onSelectAllTransactions(
+    SelectAllTransactions event,
+    Emitter<TransactionState> emit,
+  ) {
+    final current = state;
+    if (current is! TransactionLoaded) return;
+
+    _showAllTime = true;
+    emit(
+      TransactionLoaded(
+        transactions: current.transactions,
+        selectedMonth: _selectedMonth,
+        showAllTime: true,
+      ),
+    );
+  }
+
   /// Fetches the current user's transactions and emits the result.
   ///
   /// [silent] keeps the previous list on screen while refetching (used
@@ -162,7 +208,13 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
       print(
         '[TransactionBloc] LoadTransactions completed: ${transactions.length} transactions',
       );
-      emit(TransactionLoaded(transactions: transactions));
+      emit(
+        TransactionLoaded(
+          transactions: transactions,
+          selectedMonth: _selectedMonth,
+          showAllTime: _showAllTime,
+        ),
+      );
     } catch (error) {
       emit(TransactionFailure(error: error.toString()));
     }

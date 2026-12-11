@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../blocs/transaction/transaction_bloc.dart';
 import '../models/transaction_model.dart';
 import '../theme/app_theme.dart';
+import 'month_picker_dialog.dart';
 
 /// Number formatting — `14.850.000 ₫` (vi_VN grouping + ₫ suffix),
 /// matching design.html's tabular-nums amounts.
@@ -21,6 +24,103 @@ TextStyle monoStyle(BuildContext context, double fontSize) {
     fontWeight: FontWeight.w600,
     color: theme.colorScheme.onSurface,
   );
+}
+
+/// Tappable "Tháng M, YYYY" (or "Tất cả giao dịch") header control. Opens
+/// the shared month picker designed in `giaodien/chonthang.html`, so month
+/// filtering has one interaction pattern across all tab screens.
+///
+/// When [onPicked] is null, a placeholder snackbar tells the user that
+/// filtering is not wired up yet.
+class MonthPickerLabel extends StatelessWidget {
+  final String label;
+
+  /// Whether the dialog opens in all-time mode ("Tất cả giao dịch" active).
+  final bool initialAllTime;
+  final ValueChanged<MonthPickerResult>? onPicked;
+
+  const MonthPickerLabel({
+    super.key,
+    required this.label,
+    this.initialAllTime = false,
+    this.onPicked,
+  });
+
+  Future<void> _pick(BuildContext context) async {
+    final now = DateTime.now();
+    final picked = await showMonthPickerDialog(
+      context: context,
+      initialMonth: DateTime(now.year, now.month),
+      initialAllTime: initialAllTime,
+    );
+    if (picked == null || !context.mounted) return;
+
+    final callback = onPicked;
+    if (callback != null) {
+      callback(picked);
+      return;
+    }
+
+    final message = switch (picked) {
+      MonthPickerAllTime() => 'Đã chọn Tất cả giao dịch — bộ lọc sẽ sớm ra mắt',
+      MonthPickerMonth(:final month) =>
+        'Đã chọn Tháng ${month.month}, ${month.year} — '
+            'bộ lọc theo tháng sẽ sớm ra mắt',
+    };
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: () => _pick(context),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Truncate instead of overflowing the header row at large
+              // accessibility text scales (layout.md: survive the largest
+              // sizes with hierarchy intact).
+              Flexible(
+                child: Text(
+                  label,
+                  style: theme.textTheme.headlineMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.expand_more,
+                size: 20,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Maps a [MonthPickerResult] onto the shared transaction filter: a month
+/// selects it, "Tất cả giao dịch" clears the month filter.
+void dispatchMonthFilter(BuildContext context, MonthPickerResult result) {
+  final bloc = context.read<TransactionBloc>();
+  switch (result) {
+    case MonthPickerAllTime():
+      bloc.add(const SelectAllTransactions());
+    case MonthPickerMonth(:final month):
+      bloc.add(SelectTransactionMonth(month: month));
+  }
 }
 
 /// Small leading avatar: 28–36px circle on surfaceContainerLow with an icon
@@ -497,15 +597,23 @@ class FilterChipRow extends StatelessWidget {
 enum NavDestination { transactions, reports, home, budget, settings }
 
 /// Floating pill bottom navigation — 5 items in a rounded-full outlined
-/// container (design `list-interactive`, revised): collapsed 40×40 icon
-/// buttons on both sides, an expanded pill (icon + label, surfaceVariant
-/// background, primary tint) marks the active tab, and a Settings item on
-/// the right.
+/// container (design `list-interactive`, revised): collapsed 40×52 icon
+/// targets (the 40pt slot keeps five destinations on 360dp screens), an
+/// expanded pill (icon + label, surfaceVariant background, primary tint)
+/// marks the active tab, and a Settings item on the right.
 ///
 /// Mounted ONCE in the router's app shell (StatefulShellRoute) — it never
 /// remounts or re-animates when switching tabs. The shell supplies the
 /// current destination and handles the tap.
 class PillNavBar extends StatelessWidget {
+  static const Map<NavDestination, (IconData, String)> _destinations = {
+    NavDestination.transactions: (Icons.receipt_long, 'Giao dịch'),
+    NavDestination.reports: (Icons.pie_chart, 'Báo cáo'),
+    NavDestination.home: (Icons.home, 'Tổng quan'),
+    NavDestination.budget: (Icons.account_balance_wallet, 'Ngân sách'),
+    NavDestination.settings: (Icons.settings_outlined, 'Cài đặt'),
+  };
+
   final NavDestination current;
   final ValueChanged<NavDestination> onDestinationSelected;
 
@@ -524,49 +632,39 @@ class PillNavBar extends StatelessWidget {
     return SafeArea(
       minimum: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         decoration: BoxDecoration(
           color: tokens.surfaceLowest,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: colorScheme.outlineVariant),
         ),
         // justify-between (design): items keep their natural size —
-        // 40px icons, one expanded pill — and the Row spreads the LEFTOVER
-        // space evenly between them. The active pill therefore has room to
-        // grow without being squeezed (no Expanded → no overflow).
+        // 40px icon slots, one expanded pill — and the Row spreads the
+        // LEFTOVER space evenly between them. The active pill therefore has
+        // room to grow without being squeezed (no Expanded → no overflow).
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _NavItem(
-              icon: Icons.receipt_long,
-              label: 'Giao dịch',
-              selected: current == NavDestination.transactions,
-              onTap: () => onDestinationSelected(NavDestination.transactions),
-            ),
-            _NavItem(
-              icon: Icons.pie_chart,
-              label: 'Báo cáo',
-              selected: current == NavDestination.reports,
-              onTap: () => onDestinationSelected(NavDestination.reports),
-            ),
-            _NavItem(
-              icon: Icons.home,
-              label: 'Tổng quan',
-              selected: current == NavDestination.home,
-              onTap: () => onDestinationSelected(NavDestination.home),
-            ),
-            _NavItem(
-              icon: Icons.account_balance_wallet,
-              label: 'Ngân sách',
-              selected: current == NavDestination.budget,
-              onTap: () => onDestinationSelected(NavDestination.budget),
-            ),
-            _NavItem(
-              icon: Icons.settings_outlined,
-              label: 'Cài đặt',
-              selected: current == NavDestination.settings,
-              onTap: () => onDestinationSelected(NavDestination.settings),
-            ),
+            // The active item is the only flexible child, so it can shrink
+            // on narrow screens while the collapsed icons keep their fixed
+            // 40pt slots (no RenderFlex overflow at 360dp).
+            for (final entry in _destinations.entries)
+              if (entry.key == current)
+                Flexible(
+                  child: _NavItem(
+                    icon: entry.value.$1,
+                    label: entry.value.$2,
+                    selected: true,
+                    onTap: () => onDestinationSelected(entry.key),
+                  ),
+                )
+              else
+                _NavItem(
+                  icon: entry.value.$1,
+                  label: entry.value.$2,
+                  selected: false,
+                  onTap: () => onDestinationSelected(entry.key),
+                ),
           ],
         ),
       ),
@@ -576,9 +674,16 @@ class PillNavBar extends StatelessWidget {
 
 /// One nav tab. The SELECTED tab expands into the center pill (icon +
 /// label on surfaceVariant, primary tint); unselected tabs collapse to a
-/// 40×40 icon — whichever tab is active, it always sits in the middle of
-/// the bar with its name visible (design `list-interactive`).
+/// 40×52 icon target — whichever tab is active, it always sits in the
+/// middle of the bar with its name visible (design `list-interactive`).
 class _NavItem extends StatelessWidget {
+  /// The 52pt item height makes the bar substantially larger while the
+  /// 40pt icon slot preserves the existing five-item layout on 360dp
+  /// screens. This stays above HIG's 28pt minimum control size.
+  static const double _itemHeight = 52;
+  static const double _iconSlotSize = 40;
+  static const double _iconSize = 24;
+
   final IconData icon;
   final String label;
   final bool selected;
@@ -612,7 +717,7 @@ class _NavItem extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
-          height: 40,
+          height: _itemHeight,
           padding: EdgeInsets.only(left: 0, right: selected ? 12 : 0),
           decoration: BoxDecoration(
             color: selected ? tokens.surfaceVariant : Colors.transparent,
@@ -621,28 +726,36 @@ class _NavItem extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Icon centered inside its fixed 40px slot (design w-10
-              // h-10 button); the label expands to its right.
+              // Icon centered inside its fixed 40px slot; the label
+              // expands to its right.
               SizedBox(
-                width: 40,
-                height: 40,
-                child: Center(child: Icon(icon, size: 22, color: color)),
+                width: _iconSlotSize,
+                height: _iconSlotSize,
+                child: Center(
+                  child: Icon(icon, size: _iconSize, color: color),
+                ),
               ),
               // The label expands/collapses with the pill; AnimatedSize
-              // slides it in and out instead of popping.
-              AnimatedSize(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOut,
-                alignment: Alignment.centerLeft,
-                child: selected
-                    ? Text(
-                        label,
-                        style: theme.textTheme.labelLarge!.copyWith(
-                          color: color,
-                        ),
-                        maxLines: 1,
-                      )
-                    : const SizedBox.shrink(),
+              // slides it in and out instead of popping. The active item is
+              // flexible, so a very narrow layout or large text scale will
+              // ellipsize instead of overflowing the bar.
+              Flexible(
+                child: AnimatedSize(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  alignment: Alignment.centerLeft,
+                  child: selected
+                      ? Text(
+                          label,
+                          style: theme.textTheme.labelLarge!.copyWith(
+                            color: color,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          softWrap: false,
+                        )
+                      : const SizedBox.shrink(),
+                ),
               ),
             ],
           ),

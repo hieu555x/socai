@@ -22,6 +22,23 @@ const _kQuickAmounts = [50000, 100000, 200000, 500000];
 /// chips, 3-column category grid, note + date row, custom numeric keypad,
 /// full-width save button. No system keyboard is shown for the amount —
 /// entry happens through the keypad.
+/// Resolves the description saved with a transaction: the typed note when
+/// present (trimmed), otherwise the selected category's name — an empty
+/// note with no category selected stays null.
+String? resolveDescription({
+  required String note,
+  required String? selectedCategoryId,
+  required List<CategoryModel> categories,
+}) {
+  final trimmed = note.trim();
+  if (trimmed.isNotEmpty) return trimmed;
+  if (selectedCategoryId == null || selectedCategoryId.isEmpty) return null;
+  for (final category in categories) {
+    if (category.id == selectedCategoryId) return category.name;
+  }
+  return null;
+}
+
 class TransactionFormScreen extends StatelessWidget {
   final TransactionModel? transaction;
 
@@ -153,15 +170,24 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
       );
       return;
     }
+    final categoryState = context.read<CategoryCubit>().state;
+    final categories = categoryState is CategoryLoaded
+        ? categoryState.categories
+        : const <CategoryModel>[];
     final transaction = TransactionModel(
       id: widget.transaction?.id,
       userId: userId,
       amount: _amount,
       type: _selectedType,
       categoryId: _selectedCategory.isEmpty ? null : _selectedCategory,
-      description: _descriptionController.text.isEmpty
-          ? null
-          : _descriptionController.text,
+      // Empty note falls back to the selected category's name.
+      description: resolveDescription(
+        note: _descriptionController.text,
+        selectedCategoryId: _selectedCategory.isEmpty
+            ? null
+            : _selectedCategory,
+        categories: categories,
+      ),
       transactionDate: _selectedDate,
       receiptImageUrl: widget.transaction?.receiptImageUrl,
       createdAt: widget.transaction?.createdAt ?? DateTime.now(),
@@ -217,9 +243,11 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
                       const SizedBox(height: 12),
                       _buildAmountCard(context, theme, amountColor),
                       const SizedBox(height: 16),
-                      _buildCategorySection(context, theme),
-                      const SizedBox(height: 16),
+                      // Note + date sit above the category grid so the
+                      // entry flow reads top-down: amount → note → category.
                       _buildNoteAndDateRow(context, theme),
+                      const SizedBox(height: 16),
+                      _buildCategorySection(context, theme),
                     ],
                   ),
                 ),

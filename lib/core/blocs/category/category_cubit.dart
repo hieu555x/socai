@@ -54,18 +54,20 @@ class CategoryCubit extends Cubit<CategoryState> {
 
   String? _loadedType;
 
-  /// Loads default categories for [type]. No-op when that type is already
-  /// loaded, so screens can call it freely whenever the type changes.
+  /// Loads default categories plus the signed-in user's own categories
+  /// for [type]. No-op when that type is already loaded, so screens can
+  /// call it freely whenever the type changes.
   Future<void> loadByType(String type) async {
     if (_loadedType == type) return;
     _loadedType = type;
     emit(const CategoryLoading());
     try {
-      final response = await _supabase
-          .from('categories')
-          .select()
-          .eq('type', type)
-          .eq('is_default', true);
+      final userId = _supabase.auth.currentUser?.id;
+      var query = _supabase.from('categories').select().eq('type', type);
+      query = userId == null
+          ? query.eq('is_default', true)
+          : query.or('is_default.eq.true,user_id.eq.$userId');
+      final response = await query;
       final categories = (response as List)
           .map((json) => CategoryModel.fromJson(json as Map<String, dynamic>))
           .toList();

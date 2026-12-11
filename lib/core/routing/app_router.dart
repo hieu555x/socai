@@ -157,9 +157,13 @@ class AppRouter {
       GoRoute(
         path: '/set-budget',
         name: 'set-budget',
-        builder: (context, state) => SetBudgetScreen(
-          initialCategoryId: (state.extra as Map?)?['categoryId'] as String?,
-        ),
+        builder: (context, state) {
+          final extra = state.extra as Map?;
+          return SetBudgetScreen(
+            initialCategoryId: extra?['categoryId'] as String?,
+            selectedMonth: extra?['selectedMonth'] as DateTime?,
+          );
+        },
       ),
       GoRoute(
         path: transactionDetail,

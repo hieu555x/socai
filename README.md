@@ -1,229 +1,137 @@
-# Socai Expense Tracker
+<div align="center">
 
-This project is a personal expense management application built with Flutter using Bloc architecture and Supabase integration.
+# Socai · MyFinances
+
+A personal finance tracker for everyday money decisions — log income and
+expenses, plan category budgets, and see where every đồng goes.
+
+**Flutter · BLoC · Supabase**
+
+![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)
+![Dart](https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL%20·%20Auth%20·%20Realtime-3ECF8E?logo=supabase&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-45%20passing-brightgreen)
+
+</div>
 
 ## Features
 
-- **Authentication**: Sign in with email/phone using Supabase Auth
-- **Expense Tracking**: Add, edit, and delete transactions
-- **Categorization**: Organize expenses into categories (income, expenses)
-- **Dashboard**: View monthly statistics and charts
-- **Planning**: Set budget goals and get alerts when exceeded
-- **Forecasting**: Simple financial forecasting based on history
-- **Security**: RLS policies in Supabase for data protection
+- **Authentication** — email/phone sign-up, email verification, password reset, powered by Supabase Auth
+- **Transactions** — quick income/expense entry with categories, receipts, and notes (auto-filled from the category when left empty)
+- **Month filtering** — a custom month picker with an *All transactions* mode, kept in sync across dashboard, history, reports, and budgets
+- **Budgets** — a total limit with automatic redistribution: edited category limits are preserved, the remainder is split evenly across untouched ones; categories with no spending stay out of the split
+- **Dashboard & reports** — cash-flow charts, category donut, monthly trends, and a daily allowance estimate (VND formatting throughout)
+- **Realtime sync** — inserts and updates from other devices appear live via Supabase Realtime
+- **Light & dark mode** — semantic Material 3 theme with a persisted toggle
+- **Row Level Security** — every table is scoped so users can only read and write their own data
 
-## Architecture
+## Tech stack
 
-This project follows the Bloc (Business Logic Component) architecture pattern:
+| Layer | Choice |
+| --- | --- |
+| UI | Flutter (Material 3), `fl_chart`, `google_fonts` |
+| State | `flutter_bloc` (BLoC for flows, Cubit for simple ones), `Equatable` |
+| Navigation | `go_router` |
+| Backend | Supabase — PostgreSQL, Auth, Realtime, RLS |
+| Formatting | `intl` (`vi_VN`, VND currency) |
+| Codegen | `json_serializable` + `build_runner` |
 
-### Core Components
-
-#### Auth Bloc
-- **Events**: `SignInRequested`, `SignUpRequested`, `SignOutRequested`, `PasswordResetRequested`, `AuthStateChanged`
-- **States**: `AuthInitial`, `AuthLoading`, `AuthSuccess`, `AuthFailure`, `EmailVerificationRequired`
-- **Responsibilities**: Handle authentication flows, manage user sessions
-
-#### Transaction Bloc
-- **Events**: `LoadTransactions`, `AddTransaction`, `UpdateTransaction`, `DeleteTransaction`
-- **States**: `TransactionInitial`, `TransactionLoading`, `TransactionLoaded`, `TransactionOperationSuccess`, `TransactionFailure`
-- **Responsibilities**: Manage transaction CRUD operations, handle data loading and caching
-
-#### UI Layer
-- **Login Screen**: Authentication interface
-- **Dashboard Screen**: Main overview with statistics and charts
-- **Transaction List Screen**: List of transactions with CRUD operations
-- **Transaction Form Screen**: Form for adding/editing transactions
-
-## Project Structure
+## Project structure
 
 ```
-socai/
-├── lib/
-│   ├── core/
-│   │   ├── blocs/
-│   │   │   ├── auth/
-│   │   │   │   ├── auth_bloc.dart
-│   │   │   │   ├── auth_event.dart
-│   │   │   │   └── auth_state.dart
-│   │   │   └── transaction/
-│   │   │       ├── transaction_bloc.dart
-│   │   │       ├── transaction_event.dart
-│   │   │       └── transaction_state.dart
-│   │   ├── models/
-│   │   │   └── transaction_model.dart
-│   │   └── services/
-│   │       └── supabase_service.dart
-│   ├── features/
-│   │   ├── auth/
-│   │   │   └── login_screen.dart
-│   │   ├── dashboard/
-│   │   │   └── dashboard_screen.dart
-│   │   └── transactions/
-│   │       ├── transaction_list_screen.dart
-│   │       └── transaction_form_screen.dart
-│   └── main.dart
-├── android/
-├── ios/
-├── web/
-└── test/
+lib/
+├── core/
+│   ├── blocs/        # auth, category, theme, transaction
+│   ├── config/       # Supabase credentials loaded from .env
+│   ├── models/       # Transaction, Category, Budget (json_serializable)
+│   ├── routing/      # go_router configuration
+│   ├── services/     # Budget service
+│   ├── theme/        # App theme (light/dark)
+│   └── widgets/      # Month picker, skeleton loaders, shared widgets
+├── features/
+│   ├── auth/         # Login, register, forgot password
+│   ├── budget/       # Budget overview, set-limit screen
+│   ├── dashboard/    # Monthly overview
+│   ├── reports/      # Charts and trends
+│   ├── settings/     # Profile and appearance
+│   └── transactions/ # List, form, detail
+└── main.dart
 ```
 
-## Technology Stack
+SQL migrations for the database live in [`supabase/migrations/`](supabase/README.md),
+and HTML design mockups for each screen live in `giaodien/`.
 
-### Frontend
-- **Flutter**: Cross-platform mobile and web development
-- **Dart**: Programming language
-- **Bloc**: State management pattern
-- **Go Router**: Navigation solution
-- **Fl Chart**: Chart visualization
-- **Supabase Flutter**: Backend integration
-
-### Backend
-- **Supabase**: Backend-as-a-service with PostgreSQL
-- **PostgREST**: REST API for database operations
-- **GoTrue**: Authentication service
-
-### Other Tools
-- **Git**: Version control
-- **Firebase**: Hosting and analytics (optional)
-- **Docker**: Development environment (optional)
-
-## Installation
+## Getting started
 
 ### Prerequisites
-- Flutter SDK (latest stable)
-- Dart SDK (compatible with Flutter)
-- Supabase project with PostgreSQL database
 
-### Setup Steps
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) (stable, Dart ^3.13)
+- A [Supabase](https://supabase.com) project
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/yourusername/socai.git
-   cd socai
-   ```
+### 1. Install dependencies
 
-2. **Install dependencies**
-   ```bash
-   flutter pub get
-   ```
+```bash
+git clone https://github.com/yourusername/socai.git
+cd socai
+flutter pub get
+```
 
-3. **Configure Supabase**
-   - Create a Supabase project at [supabase.com](https://supabase.com)
-   - Set up the `users`, `transactions`, and `categories` tables
-   - Enable Row Level Security (RLS)
-   - Get your Supabase URL and anonymous key
+### 2. Set up the database
 
-4. **Create environment file**
-   Create `.env` file with your Supabase credentials:
-   ```
-   SUPABASE_URL=your-supabase-url
-   SUPABASE_ANON_KEY=your-anon-key
-   ```
+Run the migrations against your Supabase project — either through the CLI:
 
-5. **Run the app**
-   ```bash
-   flutter run
-   ```
+```bash
+supabase link --project-ref your-project-ref
+supabase db push
+```
 
-## Development
+…or by pasting each file from `supabase/migrations/` into the Supabase SQL
+Editor, in filename order. The migrations create the `users`, `categories`,
+`transactions`, and `budgets` tables, summary views, helper functions,
+realtime publication, and RLS policies, and seed the default Vietnamese
+categories. Full details: [`supabase/README.md`](supabase/README.md).
 
-### Adding a new transaction
-1. Navigate to the Dashboard screen
-2. Tap the "+ Add Transaction" button
-3. Select transaction type (Income or Expense)
-4. Enter transaction details (amount, category, description)
-5. Tap "Save" to add the transaction
+### 3. Configure the app
 
-### Managing transactions
-- **Edit**: Tap the edit icon on any transaction
-- **Delete**: Tap the delete icon and confirm deletion
-- **Filter**: Use the filter options to view transactions by date or category
+Create a `.env` file in the project root:
 
-### Budget planning
-1. Navigate to the Dashboard screen
-2. Set up budgets for different categories
-3. Get alerts when you exceed your budget
-4. View spending trends in the charts
+```ini
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_ANON_KEY=your-anon-key
+```
+
+> [!WARNING]
+> `.env` is declared as a Flutter asset in `pubspec.yaml`, so builds fail
+> until the file exists. The app also guards at startup and shows a setup
+> error screen if either value is missing. Never commit real keys — the
+> anon key is a publishable key, but your database still relies on RLS.
+
+### 4. Run
+
+```bash
+flutter run
+```
 
 ## Testing
 
-### Unit Tests
-- **AuthBloc tests**: Test authentication flows
-- **TransactionBloc tests**: Test transaction CRUD operations
-- **Widget tests**: Test UI components
+```bash
+flutter test                # unit + widget tests (bloc_test, mocktail)
+dart run build_runner build -d   # regenerate json_serializable code after model changes
+```
 
-### Integration Tests
-- **Supabase integration**: Test database operations
-- **Authentication tests**: Test login/logout functionality
+The suite covers auth screens, the transaction bloc and month filter, the
+budget auto-redistribution logic, the month picker, and the transaction form.
 
-## Deployment
+## Building for release
 
-### Web
 ```bash
 flutter build web --release
-```
-
-### Mobile
-**Android:**
-```bash
 flutter build apk --release
-```
-
-**iOS:**
-```bash
 flutter build ios --release
 ```
 
-### CI/CD
-The project includes GitHub Actions workflows for:
-- **Testing**: Run tests on every push
-- **Building**: Build and deploy to web/iOS/Android
-- **Code Quality**: Linting and formatting checks
+## Roadmap
 
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests for new functionality
-5. Run the full test suite
-6. Create a pull request
-
-## License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Support
-
-For issues, questions, or feature requests, please:
-- Open an issue on GitHub
-- Contact the development team
-- Check the documentation
-
----
-
-**Note**: This project requires a Supabase account with proper database setup and RLS policies configured for secure operation.
-
-## Project Status
-
-**Current Phase**: Development
-- ✅ Core Bloc architecture implemented
-- ✅ Authentication system
-- ✅ Transaction management
-- ✅ Dashboard with charts
-- ✅ Basic UI screens
-- ❌ Complete testing
-- ❌ Production deployment
-- ❌ Advanced features (multi-currency, sharing)
-
-**Next Steps**:
-1. Implement comprehensive testing
-2. Add advanced features
-3. Optimize performance
-4. Deploy to production
-5. Add documentation and examples
-
----
-
-*Built with ❤️ using Flutter and Bloc architecture*
+Phase 1 (core app) is complete. Planned next: multi-currency support,
+data import/export, push notifications for budget alerts, and server-side
+date filtering for large transaction histories. See [`PROJECT-PLAN.md`](PROJECT-PLAN.md).

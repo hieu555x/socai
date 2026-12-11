@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/blocs/theme/theme_bloc.dart';
 import '../../core/blocs/theme/theme_event.dart';
 import '../../core/blocs/theme/theme_state.dart';
+import '../../core/blocs/transaction/transaction_bloc.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
 
@@ -81,20 +82,23 @@ class _ShellHeader extends StatelessWidget {
             children: [
               Text('Chào $userName', style: theme.textTheme.bodySmall),
               const SizedBox(height: 2),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Tháng ${now.month}, ${now.year}',
-                    style: theme.textTheme.headlineMedium,
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.expand_more,
-                    size: 20,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ],
+              BlocBuilder<TransactionBloc, TransactionState>(
+                builder: (context, state) {
+                  final selectedMonth = state is TransactionLoaded
+                      ? state.selectedMonth
+                      : null;
+                  final showAllTime = state is TransactionLoaded
+                      ? state.showAllTime
+                      : false;
+                  final month = selectedMonth ?? DateTime(now.year, now.month);
+                  return MonthPickerLabel(
+                    label: showAllTime
+                        ? 'Tất cả giao dịch'
+                        : 'Tháng ${month.month}, ${month.year}',
+                    initialAllTime: showAllTime,
+                    onPicked: (result) => dispatchMonthFilter(context, result),
+                  );
+                },
               ),
             ],
           ),

@@ -71,3 +71,15 @@ class TransactionModel {
 
   Map<String, dynamic> toJson() => _$TransactionModelToJson(this);
 }
+
+extension TransactionMonthFilter on List<TransactionModel> {
+  /// Returns transactions whose [TransactionModel.transactionDate] falls in
+  /// the given calendar month.
+  List<TransactionModel> inMonth(DateTime month) {
+    return where(
+      (t) =>
+          t.transactionDate.year == month.year &&
+          t.transactionDate.month == month.month,
+    ).toList();
+  }
+}

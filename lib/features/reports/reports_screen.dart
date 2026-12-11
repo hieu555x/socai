@@ -9,6 +9,7 @@ import '../../core/blocs/transaction/transaction_bloc.dart';
 import '../../core/models/transaction_model.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
+import '../../core/widgets/month_picker_dialog.dart';
 import '../../core/widgets/skeleton_loader.dart';
 
 /// Fallback segment colors for donut segments without a category color
@@ -76,6 +77,12 @@ class _ReportsViewState extends State<_ReportsView> {
                 final transactions = effective is TransactionLoaded
                     ? effective.transactions
                     : <TransactionModel>[];
+                final selectedMonth = effective is TransactionLoaded
+                    ? effective.selectedMonth
+                    : null;
+                final showAllTime = effective is TransactionLoaded
+                    ? effective.showAllTime
+                    : false;
                 final error = effective is TransactionFailure
                     ? effective.error
                     : null;
@@ -86,8 +93,12 @@ class _ReportsViewState extends State<_ReportsView> {
 
                 return _ReportsContent(
                   transactions: transactions,
+                  selectedMonth: selectedMonth,
+                  showAllTime: showAllTime,
                   type: _type,
                   onTypeChanged: (t) => setState(() => _type = t),
+                  onMonthPicked: (result) =>
+                      dispatchMonthFilter(context, result),
                 );
               },
             ),
@@ -103,25 +114,37 @@ class _ReportsViewState extends State<_ReportsView> {
 // ----------------------------------------------------------------------
 class _ReportsContent extends StatelessWidget {
   final List<TransactionModel> transactions;
+  final DateTime? selectedMonth;
+
+  /// True when the "Tất cả giao dịch" filter is active — the charts cover
+  /// every transaction and the month-over-month delta badge is hidden.
+  final bool showAllTime;
   final String type;
   final ValueChanged<String> onTypeChanged;
+  final ValueChanged<MonthPickerResult> onMonthPicked;
 
   const _ReportsContent({
     required this.transactions,
+    required this.selectedMonth,
+    required this.showAllTime,
     required this.type,
     required this.onTypeChanged,
+    required this.onMonthPicked,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final now = DateTime.now();
-    final monthLabel = 'Tháng ${now.month}, ${now.year}';
+    final month = selectedMonth ?? DateTime(now.year, now.month);
+    final monthLabel = showAllTime
+        ? 'Tất cả giao dịch'
+        : 'Tháng ${month.month}, ${month.year}';
 
-    // Current month + previous month figures for the delta badge.
-    final monthStart = DateTime(now.year, now.month, 1);
-    final monthEnd = DateTime(now.year, now.month + 1, 1);
-    final prevStart = DateTime(now.year, now.month - 1, 1);
+    // Selected month + previous month figures for the delta badge.
+    final monthStart = DateTime(month.year, month.month, 1);
+    final monthEnd = DateTime(month.year, month.month + 1, 1);
+    final prevStart = DateTime(month.year, month.month - 1, 1);
 
     double totalIn(DateTime from, DateTime to) => transactions
         .where(
@@ -132,29 +155,39 @@ class _ReportsContent extends StatelessWidget {
         )
         .fold(0.0, (sum, t) => sum + t.amount);
 
-    final current = totalIn(monthStart, monthEnd);
-    final previous = totalIn(prevStart, monthStart);
-    final delta = previous > 0
-        ? ((current - previous) / previous * 100).round()
-        : null;
-    final prevMonthName = 'T${now.month - 1 == 0 ? 12 : now.month - 1}';
-    final deltaLabel = delta == null
-        ? '— so với $prevMonthName'
-        : '${delta >= 0 ? '+' : ''}$delta% so với $prevMonthName';
+    // The month-over-month delta only makes sense for a single month.
+    String? deltaLabel;
+    if (!showAllTime) {
+      final current = totalIn(monthStart, monthEnd);
+      final previous = totalIn(prevStart, monthStart);
+      final delta = previous > 0
+          ? ((current - previous) / previous * 100).round()
+          : null;
+      final prevMonthName = 'T${month.month - 1 == 0 ? 12 : month.month - 1}';
+      deltaLabel = delta == null
+          ? '— so với $prevMonthName'
+          : '${delta >= 0 ? '+' : ''}$delta% so với $prevMonthName';
+    }
 
-    final monthTransactions = transactions
-        .where(
-          (t) =>
-              t.type == type &&
-              !t.transactionDate.isBefore(monthStart) &&
-              t.transactionDate.isBefore(monthEnd),
-        )
-        .toList();
+    final monthTransactions = showAllTime
+        ? transactions.where((t) => t.type == type).toList()
+        : transactions
+              .where(
+                (t) =>
+                    t.type == type &&
+                    !t.transactionDate.isBefore(monthStart) &&
+                    t.transactionDate.isBefore(monthEnd),
+              )
+              .toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
       children: [
-        _ShellHeader(monthLabel: monthLabel),
+        _ShellHeader(
+          monthLabel: monthLabel,
+          initialAllTime: showAllTime,
+          onMonthPicked: onMonthPicked,
+        ),
         const SizedBox(height: 16),
         // Period & type toggle + MoM delta badge
         Row(
@@ -186,12 +219,13 @@ class _ReportsContent extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            Text(
-              deltaLabel,
-              style: theme.textTheme.bodySmall!.copyWith(
-                color: theme.colorScheme.secondary,
+            if (deltaLabel != null)
+              Text(
+                deltaLabel,
+                style: theme.textTheme.bodySmall!.copyWith(
+                  color: theme.colorScheme.secondary,
+                ),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 16),
@@ -201,6 +235,9 @@ class _ReportsContent extends StatelessWidget {
           accent: type == 'expense'
               ? theme.colorScheme.primary
               : theme.colorScheme.secondary,
+          emptyText: showAllTime
+              ? 'Chưa có giao dịch nào'
+              : 'Chưa có giao dịch nào trong tháng này',
         ),
         const SizedBox(height: 16),
         _WeeklyTrendCard(
@@ -222,8 +259,14 @@ class _ReportsContent extends StatelessWidget {
 // ----------------------------------------------------------------------
 class _ShellHeader extends StatelessWidget {
   final String monthLabel;
+  final bool initialAllTime;
+  final ValueChanged<MonthPickerResult> onMonthPicked;
 
-  const _ShellHeader({required this.monthLabel});
+  const _ShellHeader({
+    required this.monthLabel,
+    required this.initialAllTime,
+    required this.onMonthPicked,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -247,17 +290,10 @@ class _ShellHeader extends StatelessWidget {
             children: [
               Text('Chào $userName', style: theme.textTheme.bodySmall),
               const SizedBox(height: 2),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(monthLabel, style: theme.textTheme.headlineMedium),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.expand_more,
-                    size: 20,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ],
+              MonthPickerLabel(
+                label: monthLabel,
+                initialAllTime: initialAllTime,
+                onPicked: onMonthPicked,
               ),
             ],
           ),
@@ -330,10 +366,14 @@ class _DonutCard extends StatelessWidget {
   final List<TransactionModel> transactions;
   final Color accent;
 
+  /// Empty-state copy; differs between month scope and all-time scope.
+  final String emptyText;
+
   const _DonutCard({
     required this.title,
     required this.transactions,
     required this.accent,
+    this.emptyText = 'Chưa có giao dịch nào trong tháng này',
   });
 
   @override
@@ -458,10 +498,7 @@ class _DonutCard extends StatelessWidget {
           else
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Chưa có giao dịch nào trong tháng này',
-                style: theme.textTheme.bodySmall,
-              ),
+              child: Text(emptyText, style: theme.textTheme.bodySmall),
             ),
         ],
       ),

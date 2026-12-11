@@ -8,6 +8,7 @@ import '../../core/blocs/transaction/transaction_bloc.dart';
 import '../../core/models/transaction_model.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
+import '../../core/widgets/month_picker_dialog.dart';
 import '../../core/widgets/skeleton_loader.dart';
 
 /// Transaction history screen — "Lịch sử giao dịch" (design code.html).
@@ -70,6 +71,12 @@ class _TransactionListViewState extends State<_TransactionListView> {
                 final transactions = effective is TransactionLoaded
                     ? effective.transactions
                     : <TransactionModel>[];
+                final selectedMonth = effective is TransactionLoaded
+                    ? effective.selectedMonth
+                    : null;
+                final showAllTime = effective is TransactionLoaded
+                    ? effective.showAllTime
+                    : false;
                 final error = effective is TransactionFailure
                     ? effective.error
                     : null;
@@ -85,10 +92,14 @@ class _TransactionListViewState extends State<_TransactionListView> {
 
                 return _HistoryContent(
                   transactions: transactions,
+                  selectedMonth: selectedMonth,
+                  showAllTime: showAllTime,
                   query: _query,
                   filter: _filter,
                   onQueryChanged: (q) => setState(() => _query = q),
                   onFilterChanged: (f) => setState(() => _filter = f),
+                  onMonthPicked: (result) =>
+                      dispatchMonthFilter(context, result),
                 );
               },
             ),
@@ -104,26 +115,41 @@ class _TransactionListViewState extends State<_TransactionListView> {
 // ----------------------------------------------------------------------
 class _HistoryContent extends StatelessWidget {
   final List<TransactionModel> transactions;
+  final DateTime? selectedMonth;
+
+  /// True when the "Tất cả giao dịch" filter is active — the list shows
+  /// every transaction, grouped by day across months.
+  final bool showAllTime;
   final String query;
   final String filter;
   final ValueChanged<String> onQueryChanged;
   final ValueChanged<String> onFilterChanged;
+  final ValueChanged<MonthPickerResult> onMonthPicked;
 
   const _HistoryContent({
     required this.transactions,
+    required this.selectedMonth,
+    required this.showAllTime,
     required this.query,
     required this.filter,
     required this.onQueryChanged,
     required this.onFilterChanged,
+    required this.onMonthPicked,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final now = DateTime.now();
-    final monthLabel = 'Tháng ${now.month}, ${now.year}';
+    final month = selectedMonth ?? DateTime(now.year, now.month);
+    final monthLabel = showAllTime
+        ? 'Tất cả giao dịch'
+        : 'Tháng ${month.month}, ${month.year}';
 
-    final filtered = _applyFilters(transactions);
+    final scopedTransactions = showAllTime
+        ? transactions
+        : transactions.inMonth(month);
+    final filtered = _applyFilters(scopedTransactions);
     final groups = _groupByDay(filtered, now);
 
     return ListView(
@@ -131,7 +157,8 @@ class _HistoryContent extends StatelessWidget {
       children: [
         _ShellHeader(
           monthLabel: monthLabel,
-          onMonthTap: () {}, // month filtering arrives with the budget feature
+          initialAllTime: showAllTime,
+          onMonthPicked: onMonthPicked,
         ),
         const SizedBox(height: 16),
         _SearchField(query: query, onChanged: onQueryChanged),
@@ -220,14 +247,18 @@ class _DayGroup {
 // ----------------------------------------------------------------------
 class _ShellHeader extends StatelessWidget {
   final String monthLabel;
-  final VoidCallback onMonthTap;
+  final bool initialAllTime;
+  final ValueChanged<MonthPickerResult> onMonthPicked;
 
-  const _ShellHeader({required this.monthLabel, required this.onMonthTap});
+  const _ShellHeader({
+    required this.monthLabel,
+    required this.initialAllTime,
+    required this.onMonthPicked,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     var userName = 'bạn';
     try {
       final user = Supabase.instance.client.auth.currentUser;
@@ -248,17 +279,10 @@ class _ShellHeader extends StatelessWidget {
             children: [
               Text('Chào $userName', style: theme.textTheme.bodySmall),
               const SizedBox(height: 2),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(monthLabel, style: theme.textTheme.headlineMedium),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.expand_more,
-                    size: 20,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ],
+              MonthPickerLabel(
+                label: monthLabel,
+                initialAllTime: initialAllTime,
+                onPicked: onMonthPicked,
               ),
             ],
           ),

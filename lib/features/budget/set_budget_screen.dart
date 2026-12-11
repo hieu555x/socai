@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/blocs/category/category_cubit.dart';
 import '../../core/blocs/transaction/transaction_bloc.dart';
 import '../../core/models/category_model.dart';
 import '../../core/models/transaction_model.dart';
+import '../../core/services/budget_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
 import 'budget_screen.dart';
@@ -43,7 +43,16 @@ class SetBudgetScreen extends StatefulWidget {
   /// Null → TOTAL budget mode (no category grid, saves the total limit).
   final String? initialCategoryId;
 
-  const SetBudgetScreen({super.key, this.initialCategoryId});
+  /// Month the budget screen is viewing — "Đã chi" and the suggested
+  /// prefill for unedited categories use it instead of the current month,
+  /// so the editor always matches the budget screen.
+  final DateTime? selectedMonth;
+
+  const SetBudgetScreen({
+    super.key,
+    this.initialCategoryId,
+    this.selectedMonth,
+  });
 
   /// True when this screen edits the total monthly budget.
   bool get _isTotalMode => initialCategoryId == null;
@@ -53,15 +62,20 @@ class SetBudgetScreen extends StatefulWidget {
 }
 
 class _SetBudgetScreenState extends State<SetBudgetScreen> {
+  final BudgetService _budgetService = BudgetService();
+
   String? _selectedCategoryId;
   double _limit = 4000000;
   double _threshold = kDefaultWarnRatio;
+  bool _saving = false;
 
   /// vi_VN grouping for the preset chips (design: `2.000.000`, no ₫).
   final NumberFormat _vnd = NumberFormat('#,##0', 'vi_VN');
 
-  Map<String, double>? _limits;
-  Map<String, double>? _thresholds;
+  /// Limits/thresholds loaded from Supabase, keyed by categoryId
+  /// (null key = total budget).
+  Map<String?, double>? _limits;
+  Map<String?, double>? _thresholds;
 
   @override
   void initState() {
@@ -71,75 +85,113 @@ class _SetBudgetScreenState extends State<SetBudgetScreen> {
   }
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
+    final budgets = await _budgetService.loadBudgets();
     if (!mounted) return;
 
-    final limitKeys = prefs.getStringList(kCategoryBudgetKeysKey) ?? const [];
-    final limits = <String, double>{};
-    for (final id in limitKeys) {
-      final value = prefs.getDouble(categoryBudgetKey(id));
-      if (value != null) limits[id] = value;
-    }
-
-    final thresholdKeys =
-        prefs.getStringList(kCategoryThresholdKeysKey) ?? const [];
-    final thresholds = <String, double>{};
-    for (final id in thresholdKeys) {
-      final value = prefs.getDouble(categoryThresholdKey(id));
-      if (value != null) thresholds[id] = value;
+    final limits = <String?, double>{};
+    final thresholds = <String?, double>{};
+    for (final b in budgets) {
+      limits[b.categoryId] = b.amount;
+      thresholds[b.categoryId] = b.warnThreshold;
     }
 
     setState(() {
       _limits = limits;
       _thresholds = thresholds;
       _selectedCategoryId = widget.initialCategoryId;
-      if (widget.initialCategoryId != null) {
-        _limit = limits[widget.initialCategoryId] ?? _limit;
-        _threshold = thresholds[widget.initialCategoryId] ?? kDefaultWarnRatio;
-      } else {
-        // TOTAL mode: preload the saved total limit and its threshold.
-        _limit = prefs.getDouble(kMonthlyBudgetKey) ?? kDefaultMonthlyBudget;
-        _threshold = prefs.getDouble(kTotalThresholdKey) ?? kDefaultWarnRatio;
-      }
+      _limit =
+          limits[_selectedCategoryId] ??
+          (!widget._isTotalMode && _selectedCategoryId != null
+              ? _suggestedLimitFor(_selectedCategoryId!)
+              : _limit);
+      _threshold = thresholds[_selectedCategoryId] ?? kDefaultWarnRatio;
     });
+  }
+
+  /// Prefill value for a category without a saved limit: an even share of
+  /// what's left of the total budget after the already-edited category
+  /// limits (mirrors the budget screen's fallback). Only categories with
+  /// spending this month participate — hidden ones never consume the total.
+  /// Falls back to the current [_limit] while budgets or categories are
+  /// still loading, and is clamped to the slider range so the input always
+  /// sits within bounds.
+  double _suggestedLimitFor(String categoryId) {
+    final limits = _limits;
+    if (limits == null) return _limit;
+    final categoryState = context.read<CategoryCubit>().state;
+    final categories = categoryState is CategoryLoaded
+        ? categoryState.categories
+        : const <CategoryModel>[];
+    // Not in build — read, never watch, or provider throws.
+    final transactionState = context.read<TransactionBloc>().state;
+    final transactions = transactionState is TransactionLoaded
+        ? transactionState.transactions
+        : const <TransactionModel>[];
+    // Same visibility rule as the budget screen: spending > 0 in the
+    // month the budget screen is viewing.
+    final activeCategories = categories
+        .where(
+          (c) => _spentFor(transactions, c.id, month: widget.selectedMonth) > 0,
+        )
+        .toList();
+    if (activeCategories.isEmpty) return _limit;
+    final categoryLimits = <String, double>{
+      for (final entry in limits.entries)
+        if (entry.key != null) entry.key!: entry.value,
+    };
+    final totalLimit = limits[null] ?? kDefaultMonthlyBudget;
+    final suggested = fallbackCategoryLimit(
+      totalLimit: totalLimit,
+      savedLimits: categoryLimits,
+      categories: activeCategories,
+    );
+    return suggested.clamp(_kMinLimit, _kMaxLimit).toDouble();
   }
 
   void _selectCategory(CategoryModel category) {
     setState(() {
       _selectedCategoryId = category.id;
-      _limit = _limits?[category.id] ?? _limit;
+      _limit = _limits?[category.id] ?? _suggestedLimitFor(category.id);
       _threshold = _thresholds?[category.id] ?? kDefaultWarnRatio;
     });
   }
 
   Future<void> _save() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    if (widget._isTotalMode) {
-      // TOTAL mode — persist the total limit and its own threshold.
-      await prefs.setDouble(kMonthlyBudgetKey, _limit);
-      await prefs.setDouble(kTotalThresholdKey, _threshold);
-    } else {
-      final categoryId = _selectedCategoryId;
-      if (categoryId == null) return;
-      await prefs.setDouble(categoryBudgetKey(categoryId), _limit);
-      await prefs.setDouble(categoryThresholdKey(categoryId), _threshold);
-
-      final limitKeys = prefs.getStringList(kCategoryBudgetKeysKey) ?? const [];
-      if (!limitKeys.contains(categoryId)) {
-        await prefs.setStringList(kCategoryBudgetKeysKey, [
-          ...limitKeys,
-          categoryId,
-        ]);
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      if (widget._isTotalMode) {
+        await _budgetService.saveTotalBudget(
+          amount: _limit,
+          warnThreshold: _threshold,
+        );
+      } else {
+        final categoryId = _selectedCategoryId;
+        if (categoryId == null) return;
+        final name = context.read<CategoryCubit>().state is CategoryLoaded
+            ? (context.read<CategoryCubit>().state as CategoryLoaded).categories
+                  .where((c) => c.id == categoryId)
+                  .map((c) => c.name)
+                  .firstOrNull
+            : null;
+        await _budgetService.saveCategoryBudget(
+          categoryId: categoryId,
+          categoryName: name ?? 'Danh mục',
+          amount: _limit,
+          warnThreshold: _threshold,
+        );
       }
-      final thresholdKeys =
-          prefs.getStringList(kCategoryThresholdKeysKey) ?? const [];
-      if (!thresholdKeys.contains(categoryId)) {
-        await prefs.setStringList(kCategoryThresholdKeysKey, [
-          ...thresholdKeys,
-          categoryId,
-        ]);
-      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Không lưu được ngân sách: $error'),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+      return;
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
 
     if (!mounted) return;
@@ -178,7 +230,7 @@ class _SetBudgetScreenState extends State<SetBudgetScreen> {
             _buildSettingsCard(context, theme),
             const SizedBox(height: 24),
             FilledButton(
-              onPressed: (isTotal || _selectedCategoryId != null)
+              onPressed: (isTotal || _selectedCategoryId != null) && !_saving
                   ? _save
                   : null,
               style: FilledButton.styleFrom(
@@ -187,12 +239,21 @@ class _SetBudgetScreenState extends State<SetBudgetScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              child: Text(
-                'Lưu hạn mức',
-                style: theme.textTheme.labelLarge!.copyWith(
-                  color: theme.colorScheme.onPrimary,
-                ),
-              ),
+              child: _saving
+                  ? SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: theme.colorScheme.onPrimary,
+                      ),
+                    )
+                  : Text(
+                      'Lưu hạn mức',
+                      style: theme.textTheme.labelLarge!.copyWith(
+                        color: theme.colorScheme.onPrimary,
+                      ),
+                    ),
             ),
           ],
         ),
@@ -525,22 +586,28 @@ class _SetBudgetScreenState extends State<SetBudgetScreen> {
   double get _selectedSpent {
     final state = context.watch<TransactionBloc>().state;
     if (state is! TransactionLoaded) return 0;
-    return _spentFor(state.transactions, _selectedCategoryId);
+    return _spentFor(
+      state.transactions,
+      _selectedCategoryId,
+      month: widget.selectedMonth,
+    );
   }
 
+  /// Spending in [month] (falls back to the current month) for [categoryId],
+  /// or across ALL categories when it is null (total-budget mode).
   static double _spentFor(
     List<TransactionModel> transactions,
-    String? categoryId,
-  ) {
-    if (categoryId == null) return 0;
-    final now = DateTime.now();
+    String? categoryId, {
+    DateTime? month,
+  }) {
+    final now = month ?? DateTime.now();
     final start = DateTime(now.year, now.month, 1);
     final end = DateTime(now.year, now.month + 1, 1);
     return transactions
         .where(
           (t) =>
               t.type == 'expense' &&
-              t.categoryId == categoryId &&
+              (categoryId == null || t.categoryId == categoryId) &&
               !t.transactionDate.isBefore(start) &&
               t.transactionDate.isBefore(end),
         )

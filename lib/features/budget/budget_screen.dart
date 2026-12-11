@@ -1,39 +1,58 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/blocs/category/category_cubit.dart';
 import '../../core/blocs/transaction/transaction_bloc.dart';
 import '../../core/models/category_model.dart';
 import '../../core/models/transaction_model.dart';
+import '../../core/services/budget_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
+import '../../core/widgets/month_picker_dialog.dart';
 import '../../core/widgets/skeleton_loader.dart';
 
-/// Key for the total monthly budget limit (shared preferences).
-const kMonthlyBudgetKey = 'monthly_budget_limit';
-
-/// Default total monthly budget limit (VND) when none has been set.
+/// Default total monthly budget limit (VND) when none has been set
+/// on Supabase.
 const double kDefaultMonthlyBudget = 12000000;
-
-/// Per-category budget keys are prefixed with this, e.g. `budget_cat_<id>`;
-/// the set of configured ids is tracked under [kCategoryBudgetKeysKey].
-String categoryBudgetKey(String categoryId) => 'budget_cat_$categoryId';
-const kCategoryBudgetKeysKey = 'budget_cat_keys';
-
-/// Shared-preferences key for a category's alert threshold, e.g.
-/// `budget_threshold_<id>`; configured ids tracked in the keys list.
-String categoryThresholdKey(String categoryId) =>
-    'budget_threshold_$categoryId';
-const kCategoryThresholdKeysKey = 'budget_threshold_keys';
 
 /// Key for the TOTAL budget's alert threshold; default 80% (design).
 const kTotalThresholdKey = 'budget_threshold_total';
 
-/// Fallback alert threshold when none is set.
+/// Default alert threshold when none is set.
 const double kDefaultWarnRatio = 0.80;
+
+/// Auto-assigns the limits of the given [categories] the user has NOT
+/// edited yet: the part of the [totalLimit] left after their explicitly
+/// saved limits ([savedLimits]) is split evenly across them. Categories
+/// with a saved limit keep their value; a saved limit for a category that
+/// is not in [categories] is ignored instead of consuming the total — pass
+/// only the visible (spending) categories so hidden ones never take a
+/// share of the total.
+///
+/// Returns 0 when every given category has been edited or the saved limits
+/// already exceed the total.
+double fallbackCategoryLimit({
+  required double totalLimit,
+  required Map<String, double> savedLimits,
+  required List<CategoryModel> categories,
+}) {
+  var editedSum = 0.0;
+  var uneditedCount = 0;
+  for (final category in categories) {
+    final saved = savedLimits[category.id];
+    if (saved == null) {
+      uneditedCount++;
+    } else {
+      editedSum += saved;
+    }
+  }
+  if (uneditedCount == 0) return 0;
+  final remaining = totalLimit - editedSum;
+  if (remaining <= 0) return 0;
+  return remaining / uneditedCount;
+}
 
 /// Budget screen — "Ngân sách theo danh mục" (design code.html).
 ///
@@ -81,6 +100,12 @@ class _BudgetViewState extends State<_BudgetView> {
             final transactions = effective is TransactionLoaded
                 ? effective.transactions
                 : <TransactionModel>[];
+            final selectedMonth = effective is TransactionLoaded
+                ? effective.selectedMonth
+                : null;
+            final showAllTime = effective is TransactionLoaded
+                ? effective.showAllTime
+                : false;
             final error = effective is TransactionFailure
                 ? effective.error
                 : null;
@@ -89,7 +114,12 @@ class _BudgetViewState extends State<_BudgetView> {
               return _BudgetError(error: error);
             }
 
-            return _BudgetContent(transactions: transactions);
+            return _BudgetContent(
+              transactions: transactions,
+              selectedMonth: selectedMonth,
+              showAllTime: showAllTime,
+              onMonthPicked: (result) => dispatchMonthFilter(context, result),
+            );
           },
         ),
       ),
@@ -98,18 +128,32 @@ class _BudgetViewState extends State<_BudgetView> {
 }
 
 // ----------------------------------------------------------------------
-// Content — loads limits from SharedPreferences and renders the design
+// Content — loads limits from Supabase (budgets table) and renders the
+// design. Falls back to defaults when nothing is saved or offline.
 // ----------------------------------------------------------------------
 class _BudgetContent extends StatefulWidget {
   final List<TransactionModel> transactions;
+  final DateTime? selectedMonth;
 
-  const _BudgetContent({required this.transactions});
+  /// Reflected in the header label only — budget limits are monthly, so the
+  /// cards below always compute on the selected (or current) month.
+  final bool showAllTime;
+  final ValueChanged<MonthPickerResult> onMonthPicked;
+
+  const _BudgetContent({
+    required this.transactions,
+    required this.selectedMonth,
+    required this.showAllTime,
+    required this.onMonthPicked,
+  });
 
   @override
   State<_BudgetContent> createState() => _BudgetContentState();
 }
 
 class _BudgetContentState extends State<_BudgetContent> {
+  final BudgetService _budgetService = BudgetService();
+
   double? _totalLimit;
   Map<String, double>? _categoryLimits;
   double _totalThreshold = kDefaultWarnRatio;
@@ -125,34 +169,45 @@ class _BudgetContentState extends State<_BudgetContent> {
   }
 
   Future<void> _loadLimits() async {
-    final prefs = await SharedPreferences.getInstance();
+    final budgets = await _budgetService.loadBudgets();
     if (!mounted) return;
-    final keys = prefs.getStringList(kCategoryBudgetKeysKey) ?? const [];
+
     final limits = <String, double>{};
-    for (final id in keys) {
-      final value = prefs.getDouble(categoryBudgetKey(id));
-      if (value != null) limits[id] = value;
-    }
-    final thresholdKeys =
-        prefs.getStringList(kCategoryThresholdKeysKey) ?? const [];
     final thresholds = <String, double>{};
-    for (final id in thresholdKeys) {
-      final value = prefs.getDouble(categoryThresholdKey(id));
-      if (value != null) thresholds[id] = value;
+    double? totalLimit;
+    double? totalThreshold;
+    for (final b in budgets) {
+      if (b.isTotal) {
+        totalLimit = b.amount;
+        totalThreshold = b.warnThreshold;
+      } else {
+        limits[b.categoryId!] = b.amount;
+        thresholds[b.categoryId!] = b.warnThreshold;
+      }
     }
+
     setState(() {
-      _totalLimit = prefs.getDouble(kMonthlyBudgetKey) ?? kDefaultMonthlyBudget;
+      _totalLimit = totalLimit ?? kDefaultMonthlyBudget;
+      _totalThreshold = totalThreshold ?? kDefaultWarnRatio;
       _categoryLimits = limits;
-      _totalThreshold =
-          prefs.getDouble(kTotalThresholdKey) ?? kDefaultWarnRatio;
       _categoryThresholds = thresholds;
     });
+  }
+
+  /// The month the budget cards compute on (selected or current) — passed
+  /// to the budget editor so "Đã chi" and suggestions use the same month.
+  DateTime get _effectiveMonth {
+    final now = DateTime.now();
+    return widget.selectedMonth ?? DateTime(now.year, now.month);
   }
 
   /// Opens the shared budget editor for the TOTAL limit (same screen as
   /// per-category editing, in total mode).
   Future<void> _editTotal() async {
-    await context.push('/set-budget');
+    await context.push(
+      '/set-budget',
+      extra: {'selectedMonth': _effectiveMonth},
+    );
     await _loadLimits(); // pick up changes from the editor
   }
 
@@ -160,11 +215,15 @@ class _BudgetContentState extends State<_BudgetContent> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final now = DateTime.now();
-    final monthLabel = 'Tháng ${now.month}, ${now.year}';
-    final monthStart = DateTime(now.year, now.month, 1);
-    final monthEnd = DateTime(now.year, now.month + 1, 1);
+    final month = _effectiveMonth;
+    final monthLabel = widget.showAllTime
+        ? 'Tất cả giao dịch'
+        : 'Tháng ${month.month}, ${month.year}';
+    final cardMonthLabel = 'Tháng ${month.month}, ${month.year}';
+    final monthStart = DateTime(month.year, month.month, 1);
+    final monthEnd = DateTime(month.year, month.month + 1, 1);
 
-    // Spent per category this month.
+    // Spent per category in the selected month.
     final spentByCategory = <String, double>{};
     var totalSpent = 0.0;
     for (final t in widget.transactions) {
@@ -183,7 +242,11 @@ class _BudgetContentState extends State<_BudgetContent> {
       return ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
         children: [
-          _ShellHeader(monthLabel: monthLabel),
+          _ShellHeader(
+            monthLabel: monthLabel,
+            initialAllTime: widget.showAllTime,
+            onMonthPicked: widget.onMonthPicked,
+          ),
           const SizedBox(height: 16),
           const DesignCard(
             child: Padding(
@@ -205,17 +268,29 @@ class _BudgetContentState extends State<_BudgetContent> {
     final remaining = totalLimit - totalSpent;
     final overTotal = totalSpent > totalLimit;
     final totalRatio = totalLimit > 0 ? (totalSpent / totalLimit) : 0.0;
-    final daysLeft = monthEnd
-        .difference(DateTime(now.year, now.month, now.day))
-        .inDays;
+    final isCurrentMonth = month.year == now.year && month.month == now.month;
+    final daysLeft = isCurrentMonth
+        ? monthEnd.difference(DateTime(now.year, now.month, now.day)).inDays
+        : 0;
 
     return BlocBuilder<CategoryCubit, CategoryState>(
       builder: (context, categoryState) {
         final categories = categoryState is CategoryLoaded
             ? categoryState.categories
             : <CategoryModel>[];
-        final fallbackLimit =
-            totalLimit / (categories.isEmpty ? 1 : categories.length);
+        // Only categories that actually have spending this month get a
+        // budget card — unused categories carry no useful progress.
+        final spendingCategories = categories
+            .where((c) => (spentByCategory[c.id] ?? 0) > 0)
+            .toList();
+        // Unedited VISIBLE categories share what's left of the total after
+        // the edited visible limits; saved limits on hidden (no-spending)
+        // categories never consume the total.
+        final fallbackLimit = fallbackCategoryLimit(
+          totalLimit: totalLimit,
+          savedLimits: _categoryLimits!,
+          categories: spendingCategories,
+        );
 
         return RefreshIndicator(
           color: theme.colorScheme.primary,
@@ -227,11 +302,15 @@ class _BudgetContentState extends State<_BudgetContent> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              _ShellHeader(monthLabel: monthLabel),
+              _ShellHeader(
+                monthLabel: monthLabel,
+                initialAllTime: widget.showAllTime,
+                onMonthPicked: widget.onMonthPicked,
+              ),
               const SizedBox(height: 16),
               // Total budget summary card
               _TotalBudgetCard(
-                monthLabel: monthLabel,
+                monthLabel: cardMonthLabel,
                 totalLimit: totalLimit,
                 totalSpent: totalSpent,
                 remaining: remaining,
@@ -242,35 +321,32 @@ class _BudgetContentState extends State<_BudgetContent> {
                 onEdit: _editTotal,
               ),
               const SizedBox(height: 24),
-              // Section header + per-category editor entry point
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Hạn mức theo danh mục',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  TextButton.icon(
-                    onPressed: () => context.push('/set-budget'),
-                    icon: const Icon(Icons.tune, size: 16),
-                    label: const Text('Đặt hạn mức'),
-                  ),
-                ],
-              ),
+              Text('Hạn mức theo danh mục', style: theme.textTheme.titleMedium),
               const SizedBox(height: 12),
               if (categories.isEmpty)
                 DesignCard(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 24),
                     child: Text(
-                      'Chưa có danh mục để đặt hạn mức',
+                      'Chưa có danh mục nào',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                )
+              else if (spendingCategories.isEmpty)
+                DesignCard(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Text(
+                      'Chưa có chi tiêu trong tháng này',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
                 )
               else
-                for (final category in categories) ...[
+                for (final category in spendingCategories) ...[
                   _CategoryBudgetCard(
                     category: category,
                     spent: spentByCategory[category.id] ?? 0,
@@ -280,7 +356,10 @@ class _BudgetContentState extends State<_BudgetContent> {
                     onTap: () async {
                       await context.push(
                         '/set-budget',
-                        extra: {'categoryId': category.id},
+                        extra: {
+                          'categoryId': category.id,
+                          'selectedMonth': month,
+                        },
                       );
                       await _loadLimits(); // pick up changes from the sheet
                     },
@@ -332,8 +411,14 @@ class _BudgetContentState extends State<_BudgetContent> {
 // ----------------------------------------------------------------------
 class _ShellHeader extends StatelessWidget {
   final String monthLabel;
+  final bool initialAllTime;
+  final ValueChanged<MonthPickerResult> onMonthPicked;
 
-  const _ShellHeader({required this.monthLabel});
+  const _ShellHeader({
+    required this.monthLabel,
+    required this.initialAllTime,
+    required this.onMonthPicked,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -357,17 +442,10 @@ class _ShellHeader extends StatelessWidget {
             children: [
               Text('Chào $userName', style: theme.textTheme.bodySmall),
               const SizedBox(height: 2),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(monthLabel, style: theme.textTheme.headlineMedium),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.expand_more,
-                    size: 20,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ],
+              MonthPickerLabel(
+                label: monthLabel,
+                initialAllTime: initialAllTime,
+                onPicked: onMonthPicked,
               ),
             ],
           ),
