@@ -13,10 +13,9 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
   TransactionBloc() : super(const TransactionInitial()) {
     print('[TransactionBloc] Created, initial state: TransactionInitial');
     on<LoadTransactions>(_onLoadTransactions);
-    on<SelectTransactionMonth>(_onSelectTransactionMonth);
-    on<SelectAllTransactions>(_onSelectAllTransactions);
     on<AddTransaction>(_onAddTransaction);
     on<UpdateTransaction>(_onUpdateTransaction);
+    on<UpdateTransactions>(_onUpdateTransactions);
     on<DeleteTransaction>(_onDeleteTransaction);
 
     // React to auth state changes instead of subscribing once at startup:
@@ -44,14 +43,6 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
   StreamSubscription<AuthState>? _authStateSubscription;
   StreamSubscription<List<Map<String, dynamic>>>? _realtimeSubscription;
   bool _realtimeRetried = false;
-
-  /// Month selected in the UI; preserved across fetches and realtime
-  /// refreshes so changing data does not reset the visible month.
-  DateTime? _selectedMonth;
-
-  /// True while the "Tất cả giao dịch" filter is active; preserved across
-  /// fetches and realtime refreshes like [_selectedMonth].
-  bool _showAllTime = false;
 
   /// True when the session's access-token expiry is in the past.
   bool _isSessionExpired(Session session) {
@@ -141,42 +132,6 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     await _fetchTransactions(emit, silent: false);
   }
 
-  void _onSelectTransactionMonth(
-    SelectTransactionMonth event,
-    Emitter<TransactionState> emit,
-  ) {
-    final month = DateTime(event.month.year, event.month.month);
-    final current = state;
-    if (current is! TransactionLoaded) return;
-
-    _selectedMonth = month;
-    _showAllTime = false;
-    emit(
-      TransactionLoaded(
-        transactions: current.transactions,
-        selectedMonth: month,
-        showAllTime: false,
-      ),
-    );
-  }
-
-  void _onSelectAllTransactions(
-    SelectAllTransactions event,
-    Emitter<TransactionState> emit,
-  ) {
-    final current = state;
-    if (current is! TransactionLoaded) return;
-
-    _showAllTime = true;
-    emit(
-      TransactionLoaded(
-        transactions: current.transactions,
-        selectedMonth: _selectedMonth,
-        showAllTime: true,
-      ),
-    );
-  }
-
   /// Fetches the current user's transactions and emits the result.
   ///
   /// [silent] keeps the previous list on screen while refetching (used
@@ -208,13 +163,7 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
       print(
         '[TransactionBloc] LoadTransactions completed: ${transactions.length} transactions',
       );
-      emit(
-        TransactionLoaded(
-          transactions: transactions,
-          selectedMonth: _selectedMonth,
-          showAllTime: _showAllTime,
-        ),
-      );
+      emit(TransactionLoaded(transactions: transactions));
     } catch (error) {
       emit(TransactionFailure(error: error.toString()));
     }
@@ -286,19 +235,7 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
         emit(TransactionFailure(error: 'ID giao dịch không hợp lệ'));
         return;
       }
-      final transactionData = event.transaction.toJson();
-
-      transactionData.remove('id'); // UUID cannot be updated
-      transactionData['user_id'] = userId;
-      // Let DB handle updated_at via trigger
-      transactionData.remove('updated_at');
-      await _supabase
-          .from('transactions')
-          .update(transactionData)
-          .eq('id', event.transaction.id!)
-          .eq('user_id', userId)
-          .select()
-          .single();
+      await _updateTransactionRow(event.transaction, userId);
 
       print(
         '[TransactionBloc] UpdateTransaction done, emitting success + fresh list',
@@ -313,6 +250,67 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     } catch (error) {
       emit(TransactionFailure(error: error.toString()));
     }
+  }
+
+  /// Applies several row updates in one pass — one loading state, one
+  /// success emit, one silent refetch (each row follows the exact same
+  /// mapping as a single [UpdateTransaction]).
+  void _onUpdateTransactions(
+    UpdateTransactions event,
+    Emitter<TransactionState> emit,
+  ) async {
+    emit(const TransactionLoading());
+    try {
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) {
+        emit(
+          const TransactionFailure(
+            error: 'Bạn cần đăng nhập để cập nhật giao dịch',
+          ),
+        );
+        return;
+      }
+      // Validate every UUID before writing anything.
+      for (final transaction in event.transactions) {
+        if (transaction.id == null || !_isValidUuid(transaction.id!)) {
+          emit(TransactionFailure(error: 'ID giao dịch không hợp lệ'));
+          return;
+        }
+      }
+      for (final transaction in event.transactions) {
+        await _updateTransactionRow(transaction, userId);
+      }
+
+      emit(
+        const TransactionOperationSuccess(
+          message: 'Cập nhật khoản nợ thành công',
+        ),
+      );
+      await _fetchTransactions(emit, silent: true);
+    } catch (error) {
+      emit(TransactionFailure(error: error.toString()));
+    }
+  }
+
+  /// Writes one transaction row. `id` is only the filter, `user_id` is
+  /// forced to the session user, and the DB owns `updated_at` (trigger).
+  Future<void> _updateTransactionRow(
+    TransactionModel transaction,
+    String userId,
+  ) async {
+    final transactionData = transaction.toJson();
+
+    transactionData.remove('id'); // UUID cannot be updated
+    transactionData['user_id'] = userId;
+    // Let DB handle updated_at via trigger
+    transactionData.remove('updated_at');
+    await _supabase
+        .from('transactions')
+        .update(transactionData)
+        .eq('id', transaction.id!)
+        .eq('user_id', userId)
+        .select()
+        .single();
   }
 
   void _onDeleteTransaction(

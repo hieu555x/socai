@@ -126,6 +126,36 @@ class _DebtViewState extends State<_DebtView> {
     );
   }
 
+  /// Opens the quick-edit dialog for one aggregated card and dispatches
+  /// the resulting update. A single transaction behind the card can be
+  /// fully edited (person, amount, date); a multi-transaction card only
+  /// renames the person (applied to every debt transaction of that
+  /// person, in one bulk update).
+  Future<void> _editEntry(
+    DebtEntry entry,
+    List<TransactionModel> personTransactions,
+  ) async {
+    final result =
+        await showDialog<({String person, double? amount, DateTime? date})>(
+          context: context,
+          builder: (_) =>
+              _EditDebtDialog(entry: entry, transactions: personTransactions),
+        );
+    if (result == null || !mounted) return;
+
+    final event = debtEditEventFor(entry, personTransactions, result);
+    if (event == null) return;
+
+    final userId = _currentUserId();
+    if (userId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bạn cần đăng nhập để chỉnh sửa')),
+      );
+      return;
+    }
+    context.read<TransactionBloc>().add(event);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -176,6 +206,7 @@ class _DebtViewState extends State<_DebtView> {
               categoriesReady: _debtCategories != null,
               filter: _filter,
               onFilterChanged: (value) => setState(() => _filter = value),
+              onEditEntry: _editEntry,
               onSettle: _settle,
             );
           },
@@ -188,11 +219,78 @@ class _DebtViewState extends State<_DebtView> {
 // ----------------------------------------------------------------------
 // Content — summary pair + net banner + filter chips + per-person cards
 // ----------------------------------------------------------------------
+/// Opens the editor for one aggregated card, carrying the raw debt
+/// transactions behind it (person = transaction description).
+typedef DebtEntryEditor = void Function(
+  DebtEntry entry,
+  List<TransactionModel> transactions,
+);
+
+/// Maps a saved edit dialog result to the bloc event to dispatch.
+///
+/// Single-transaction cards update that one transaction (person, amount,
+/// date); aggregated cards only rename the person — every debt
+/// transaction of that person goes into one bulk update. Returns null
+/// when nothing changed.
+TransactionEvent? debtEditEventFor(
+  DebtEntry entry,
+  List<TransactionModel> personTransactions,
+  ({String person, double? amount, DateTime? date}) result,
+) {
+  if (personTransactions.length == 1) {
+    final t = personTransactions.single;
+    final unchanged =
+        result.person == (t.description ?? '').trim() &&
+        result.amount == t.amount &&
+        result.date == t.transactionDate;
+    if (unchanged) return null;
+
+    return UpdateTransaction(
+      transaction: TransactionModel(
+        id: t.id,
+        userId: t.userId,
+        amount: result.amount ?? t.amount,
+        type: t.type,
+        categoryId: t.categoryId,
+        description: result.person,
+        transactionDate: result.date ?? t.transactionDate,
+        receiptImageUrl: t.receiptImageUrl,
+        createdAt: t.createdAt,
+        updatedAt: t.updatedAt,
+        category: t.category,
+      ),
+    );
+  }
+
+  // Aggregated card: only the person is editable — rename every debt
+  // transaction of this person in one bulk update.
+  if (result.person == entry.person) return null;
+  return UpdateTransactions(
+    transactions: [
+      for (final t in personTransactions)
+        TransactionModel(
+          id: t.id,
+          userId: t.userId,
+          amount: t.amount,
+          type: t.type,
+          categoryId: t.categoryId,
+          description: result.person,
+          transactionDate: t.transactionDate,
+          receiptImageUrl: t.receiptImageUrl,
+          createdAt: t.createdAt,
+          updatedAt: t.updatedAt,
+          category: t.category,
+        ),
+    ],
+  );
+}
+
 class _DebtContent extends StatelessWidget {
   final List<TransactionModel> transactions;
   final bool categoriesReady;
   final _DebtFilter filter;
   final ValueChanged<_DebtFilter> onFilterChanged;
+  final DebtEntryEditor onEditEntry;
   final ValueChanged<DebtEntry> onSettle;
 
   const _DebtContent({
@@ -200,6 +298,7 @@ class _DebtContent extends StatelessWidget {
     required this.categoriesReady,
     required this.filter,
     required this.onFilterChanged,
+    required this.onEditEntry,
     required this.onSettle,
   });
 
@@ -222,6 +321,7 @@ class _DebtContent extends StatelessWidget {
     };
 
     final dateFormat = DateFormat('dd/MM');
+    final transactionsByPerson = groupDebtTransactionsByPerson(transactions);
 
     return RefreshIndicator(
       color: theme.colorScheme.primary,
@@ -306,6 +406,10 @@ class _DebtContent extends StatelessWidget {
               _DebtCard(
                 entry: entry,
                 dateFormat: dateFormat,
+                onEdit: () => onEditEntry(
+                  entry,
+                  transactionsByPerson[entry.person] ?? const [],
+                ),
                 onSettle: () => onSettle(entry),
               ),
               const SizedBox(height: 12),
@@ -589,11 +693,13 @@ class _DebtFilterRow extends StatelessWidget {
 class _DebtCard extends StatelessWidget {
   final DebtEntry entry;
   final DateFormat dateFormat;
+  final VoidCallback onEdit;
   final VoidCallback onSettle;
 
   const _DebtCard({
     required this.entry,
     required this.dateFormat,
+    required this.onEdit,
     required this.onSettle,
   });
 
@@ -617,104 +723,126 @@ class _DebtCard extends StatelessWidget {
         ? 'Đã tất toán • ${dateFormat.format(entry.lastDate)}'
         : (isLend ? 'Cho vay' : 'Đi vay');
 
-    return DesignCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: avatarBackground,
-                  shape: BoxShape.circle,
-                ),
-                child: Text(
-                  entry.person.isEmpty ? '?' : entry.person[0].toUpperCase(),
-                  style: theme.textTheme.titleMedium!.copyWith(
-                    color: settled
-                        ? theme.colorScheme.onSurfaceVariant
-                        : accent,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    // The whole card is the edit affordance; the settle button inside
+    // wins its own taps (nested gesture arena).
+    return Semantics(
+      button: true,
+      label: 'Chỉnh sửa khoản nợ ${entry.person}',
+      child: DesignCard(
+        padding: EdgeInsets.zero,
+        child: InkWell(
+          onTap: onEdit,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      entry.person,
-                      style: theme.textTheme.labelLarge!.copyWith(
-                        color: settled
-                            ? theme.colorScheme.onSurfaceVariant
-                            : theme.colorScheme.onSurface,
+                    Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: avatarBackground,
+                        shape: BoxShape.circle,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      child: Text(
+                        entry.person.isEmpty
+                            ? '?'
+                            : entry.person[0].toUpperCase(),
+                        style: theme.textTheme.titleMedium!.copyWith(
+                          color: settled
+                              ? theme.colorScheme.onSurfaceVariant
+                              : accent,
+                        ),
+                      ),
                     ),
-                    Text(
-                      '${entry.transactionCount} giao dịch • '
-                      '${dateFormat.format(entry.lastDate)}',
-                      style: theme.textTheme.bodySmall,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            entry.person,
+                            style: theme.textTheme.labelLarge!.copyWith(
+                              color: settled
+                                  ? theme.colorScheme.onSurfaceVariant
+                                  : theme.colorScheme.onSurface,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            '${entry.transactionCount} giao dịch • '
+                            '${dateFormat.format(entry.lastDate)}',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Semantics(
+                      label:
+                          '${settled ? "Đã tất toán" : (isLend ? "Cho vay" : "Đi vay")} '
+                          '${entry.person}: $amountLabel',
+                      child: Text(
+                        amountLabel,
+                        style: monoStyle(context, 16).copyWith(
+                          color: settled
+                              ? theme.colorScheme.onSurfaceVariant
+                              : accent,
+                          decoration: settled
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
                     ),
                   ],
                 ),
-              ),
-              Semantics(
-                label:
-                    '${settled ? "Đã tất toán" : (isLend ? "Cho vay" : "Đi vay")} '
-                    '${entry.person}: $amountLabel',
-                child: Text(
-                  amountLabel,
-                  style: monoStyle(context, 16).copyWith(
-                    color: settled
-                        ? theme.colorScheme.onSurfaceVariant
-                        : accent,
-                    decoration: settled ? TextDecoration.lineThrough : null,
-                  ),
+                const SizedBox(height: 10),
+                Divider(height: 1, color: theme.colorScheme.outlineVariant),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: settled
+                            ? tokens.surfaceLowest
+                            : tokens.surfaceVariant,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        badgeLabel,
+                        style: theme.textTheme.labelMedium!.copyWith(
+                          color: settled
+                              ? theme.colorScheme.secondary
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    if (settled)
+                      Text(
+                        'Hoàn tất',
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: theme.colorScheme.secondary,
+                        ),
+                      )
+                    else
+                      _SettleButton(
+                        label: isLend ? 'Đã thu' : 'Đã trả',
+                        onTap: onSettle,
+                      ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
-          Divider(height: 1, color: theme.colorScheme.outlineVariant),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: settled ? tokens.surfaceLowest : tokens.surfaceVariant,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  badgeLabel,
-                  style: theme.textTheme.labelMedium!.copyWith(
-                    color: settled
-                        ? theme.colorScheme.secondary
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              if (settled)
-                Text(
-                  'Hoàn tất',
-                  style: theme.textTheme.bodySmall!.copyWith(
-                    color: theme.colorScheme.secondary,
-                  ),
-                )
-              else
-                _SettleButton(
-                  label: isLend ? 'Đã thu' : 'Đã trả',
-                  onTap: onSettle,
-                ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -833,6 +961,171 @@ class _DebtError extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ----------------------------------------------------------------------
+// Quick-edit dialog — person / amount / date. Amount and date follow the
+// single transaction behind the card; aggregated cards (n > 1, which
+// includes every settled card) only rename the person, because their
+// amount is a net of several rows and there is no single row to edit.
+// ----------------------------------------------------------------------
+class _EditDebtDialog extends StatefulWidget {
+  final DebtEntry entry;
+  final List<TransactionModel> transactions;
+
+  const _EditDebtDialog({required this.entry, required this.transactions});
+
+  @override
+  State<_EditDebtDialog> createState() => _EditDebtDialogState();
+}
+
+class _EditDebtDialogState extends State<_EditDebtDialog> {
+  static final NumberFormat _vnd = NumberFormat.decimalPattern('vi');
+
+  late final TextEditingController _personController;
+  late final TextEditingController _amountController;
+  late DateTime _date;
+
+  /// Amount/date follow the single underlying transaction; aggregated
+  /// cards expose only the person field.
+  bool get _canEditDetails => widget.transactions.length == 1;
+
+  @override
+  void initState() {
+    super.initState();
+    final single = widget.transactions.length == 1
+        ? widget.transactions.single
+        : null;
+    _personController = TextEditingController(text: widget.entry.person);
+    _amountController = TextEditingController(
+      text: _vnd.format((single?.amount ?? widget.entry.amount).round()),
+    );
+    _date = single?.transactionDate ?? widget.entry.lastDate;
+  }
+
+  @override
+  void dispose() {
+    _personController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  double get _amount {
+    final digits = _amountController.text.replaceAll(RegExp(r'[^0-9]'), '');
+    return digits.isEmpty ? 0 : double.parse(digits);
+  }
+
+  bool get _canSave {
+    if (_personController.text.trim().isEmpty) return false;
+    return !_canEditDetails || _amount > 0;
+  }
+
+  /// Live-groups the typed digits (vi_VN) so the field reads `500.000`.
+  void _onAmountChanged(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    final formatted = digits.isEmpty ? '' : _vnd.format(int.parse(digits));
+    if (formatted != raw) {
+      _amountController.value = TextEditingValue(
+        text: formatted,
+        selection: TextSelection.collapsed(offset: formatted.length),
+      );
+    }
+    setState(() {});
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2030),
+    );
+    if (picked != null) {
+      setState(() {
+        // showDatePicker returns midnight — keep the recorded hour instead.
+        _date = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _date.hour,
+          _date.minute,
+          _date.second,
+        );
+      });
+    }
+  }
+
+  void _save() {
+    if (!_canSave) return;
+    Navigator.of(context).pop((
+      person: _personController.text.trim(),
+      amount: _canEditDetails ? _amount : null,
+      date: _canEditDetails ? _date : null,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return AlertDialog(
+      title: const Text('Sửa khoản nợ'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _personController,
+            decoration: const InputDecoration(
+              labelText: 'Người',
+              hintText: 'Tên người mượn / cho vay',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _amountController,
+            enabled: _canEditDetails,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Số tiền',
+              suffixText: '₫',
+              helperText: _canEditDetails
+                  ? null
+                  : '${widget.transactions.length} giao dịch — '
+                        'chỉ đổi được tên người',
+              helperMaxLines: 2,
+            ),
+            onChanged: _onAmountChanged,
+          ),
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: _canEditDetails ? _pickDate : null,
+            borderRadius: BorderRadius.circular(8),
+            child: InputDecorator(
+              decoration: const InputDecoration(labelText: 'Ngày'),
+              child: Text(DateFormat('dd/MM/yyyy').format(_date)),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(
+          onPressed: _canSave ? _save : null,
+          child: Text(
+            'Lưu',
+            style: theme.textTheme.labelLarge!.copyWith(
+              color: theme.colorScheme.onPrimary,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
