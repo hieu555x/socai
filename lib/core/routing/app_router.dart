@@ -17,7 +17,8 @@ import '../../features/transactions/transaction_form_screen.dart';
 import '../../features/transactions/transaction_detail_screen.dart';
 import '../../features/splash/splash_screen.dart';
 import '../models/transaction_model.dart';
-import '../widgets/dashboard_widgets.dart' show NavDestination, PillNavBar;
+import '../routing/shell_nav_observer.dart';
+import '../widgets/dashboard_widgets.dart' show NavDestination, ShellNavBar;
 
 /// Application router configuration using GoRouter
 ///
@@ -25,6 +26,12 @@ import '../widgets/dashboard_widgets.dart' show NavDestination, PillNavBar;
 /// making it easier to manage navigation and add new routes.
 class AppRouter {
   AppRouter._(); // Private constructor to prevent instantiation
+
+  /// The root navigator — every full-screen sub page is hosted here, on top
+  /// of the tab shell, so it covers the whole screen (including the
+  /// floating nav bar) instead of being squeezed into a shell branch.
+  static final GlobalKey<NavigatorState> rootNavigatorKey =
+      GlobalKey<NavigatorState>(debugLabel: 'root');
 
   /// Route names as constants for type-safe navigation
   static const String splash = '/splash';
@@ -77,6 +84,10 @@ class AppRouter {
     initialLocation: splash,
     debugLogDiagnostics: true,
     redirect: _redirectIfNotAuthenticated,
+    navigatorKey: rootNavigatorKey,
+    // The observer lives on the root navigator — the same one that hosts
+    // the tab shell and every full-screen sub page pushed above it.
+    observers: [shellRouteObserver],
     routes: [
       // Launch screen — full-screen, outside the nav shell
       GoRoute(
@@ -163,6 +174,9 @@ class AppRouter {
       GoRoute(
         path: addTransaction,
         name: 'add-transaction',
+        // Hosted in the root navigator: the form covers the tab shell (and
+        // its nav bar) instead of sharing the screen with it.
+        parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) {
           // Optional type hint (income/expense) as a constructor param —
           // reading it inside the widget after initState is too late (the
@@ -174,6 +188,7 @@ class AppRouter {
       GoRoute(
         path: editTransaction,
         name: 'edit-transaction',
+        parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) {
           final transaction = state.extra as TransactionModel?;
           return TransactionFormScreen(transaction: transaction);
@@ -182,6 +197,7 @@ class AppRouter {
       GoRoute(
         path: transactionDetail,
         name: 'transaction-detail',
+        parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) {
           final transaction = state.extra as TransactionModel;
           return TransactionDetailScreen(initialTransaction: transaction);
@@ -192,6 +208,7 @@ class AppRouter {
       GoRoute(
         path: addDebt,
         name: 'add-debt',
+        parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const AddDebtScreen(),
       ),
     ],
@@ -242,14 +259,16 @@ class AppRouter {
     BuildContext context,
     TransactionModel transaction,
   ) {
-    context.go(editTransaction, extra: transaction);
+    // push (not go), like goToAddTransaction: the tab shell must stay
+    // underneath so the nav bar hides on the form and comes back on pop.
+    context.push(editTransaction, extra: transaction);
   }
 
   static void goToTransactionDetail(
     BuildContext context,
     TransactionModel transaction,
   ) {
-    context.go(transactionDetail, extra: transaction);
+    context.push(transactionDetail, extra: transaction);
   }
 }
 
@@ -429,8 +448,10 @@ class _AppShellState extends State<_AppShell>
           child: widget.shell, // tab content
         ),
         // Same floating pill as the designs; ONE instance for all tabs and
-        // it never moves during the transition.
-        bottomNavigationBar: PillNavBar(
+        // it never moves during the transition. It slides out of view while
+        // a full-screen sub page covers the shell and slides back in when
+        // the user returns.
+        bottomNavigationBar: ShellNavBar(
           current: _current,
           onDestinationSelected: (destination) => widget.shell.goBranch(
             destination.index,

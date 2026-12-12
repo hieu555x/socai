@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../models/transaction_model.dart';
+import '../routing/shell_nav_observer.dart';
 import '../theme/app_theme.dart';
 
 /// Number formatting — `14.850.000 ₫` (vi_VN grouping + ₫ suffix),
@@ -537,6 +538,93 @@ class PillNavBar extends StatelessWidget {
                 onTap: () => onDestinationSelected(entry.key),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The tab bar of the app shell.
+///
+/// It renders the floating [PillNavBar] and hides it while a full-screen
+/// sub page covers the shell — the bar slides down and fades out when the
+/// user enters a form (add debt, add expense) and slides back in when they
+/// return. The movement is short and purposeful (motion.md) and is skipped
+/// when the OS asks for reduced motion.
+///
+/// The widget listens to the shell's route through [shellRouteObserver]:
+/// `didPushNext` fires when a full-screen page is pushed on top of the
+/// shell, `didPopNext` when that page is popped and the shell shows up
+/// again.
+class ShellNavBar extends StatefulWidget {
+  final NavDestination current;
+  final ValueChanged<NavDestination> onDestinationSelected;
+
+  const ShellNavBar({
+    super.key,
+    required this.current,
+    required this.onDestinationSelected,
+  });
+
+  @override
+  State<ShellNavBar> createState() => _ShellNavBarState();
+}
+
+class _ShellNavBarState extends State<ShellNavBar> with RouteAware {
+  /// Whether a full-screen page currently covers the shell.
+  bool _covered = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The shell lives in the root navigator — the same one the observer is
+    // attached to, so the two talk to each other.
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<void>) {
+      shellRouteObserver.unsubscribe(this);
+      shellRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    // A full-screen page was pushed on top of the shell — the bar leaves.
+    if (!mounted) return;
+    setState(() => _covered = true);
+  }
+
+  @override
+  void didPopNext() {
+    // The page on top was popped — the shell is current again.
+    if (!mounted) return;
+    setState(() => _covered = false);
+  }
+
+  @override
+  void dispose() {
+    shellRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    final duration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 240);
+    const curve = Curves.easeOutCubic;
+
+    return AnimatedSlide(
+      offset: _covered ? const Offset(0, 1) : Offset.zero,
+      duration: duration,
+      curve: curve,
+      child: AnimatedOpacity(
+        opacity: _covered ? 0 : 1,
+        duration: duration,
+        curve: curve,
+        child: PillNavBar(
+          current: widget.current,
+          onDestinationSelected: widget.onDestinationSelected,
         ),
       ),
     );
