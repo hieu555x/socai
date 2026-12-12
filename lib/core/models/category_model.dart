@@ -50,6 +50,10 @@ class CategoryModel {
       'home_work': Icons.home_work,
       'add_circle': Icons.add_circle,
       'category': Icons.category,
+      // Extra icon names (calls, handshake).
+      'call_made': Icons.call_made,
+      'call_received': Icons.call_received,
+      'handshake': Icons.handshake,
     };
     return iconMap[icon] ?? Icons.category;
   }

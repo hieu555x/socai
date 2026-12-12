@@ -7,9 +7,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/blocs/theme/theme_bloc.dart';
 import '../../core/blocs/theme/theme_event.dart';
 import '../../core/blocs/theme/theme_state.dart';
-import '../../core/blocs/transaction/transaction_bloc.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
+import '../../core/widgets/shell_header.dart';
 
 /// Settings tab — "Cài đặt" (design caidat.html).
 ///
@@ -30,7 +30,12 @@ class SettingsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
           children: [
-            const _ShellHeader(),
+            ShellHeader(
+              title: 'Cài đặt',
+              // Sign out instead of the "Ghi chi tiêu" quick action —
+              // settings is the natural home for account actions.
+              trailing: const _SignOutButton(compact: true),
+            ),
             const SizedBox(height: 16),
             const _IdentityCard(),
             const SizedBox(height: 24),
@@ -54,64 +59,8 @@ class SettingsScreen extends StatelessWidget {
 }
 
 // ----------------------------------------------------------------------
-// Shell header — greeting + month + "Ghi chi tiêu"
+// Sign-out button used in the settings header (icon + label pill).
 // ----------------------------------------------------------------------
-class _ShellHeader extends StatelessWidget {
-  const _ShellHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final now = DateTime.now();
-    var userName = 'bạn';
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      final metaName = user?.userMetadata?['full_name'] as String?;
-      userName = (metaName != null && metaName.isNotEmpty)
-          ? metaName
-          : user?.email?.split('@').first ?? 'bạn';
-    } catch (_) {
-      // Supabase not initialized (widget tests) — keep default greeting.
-    }
-
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Chào $userName', style: theme.textTheme.bodySmall),
-              const SizedBox(height: 2),
-              BlocBuilder<TransactionBloc, TransactionState>(
-                builder: (context, state) {
-                  final selectedMonth = state is TransactionLoaded
-                      ? state.selectedMonth
-                      : null;
-                  final showAllTime = state is TransactionLoaded
-                      ? state.showAllTime
-                      : false;
-                  final month = selectedMonth ?? DateTime(now.year, now.month);
-                  return MonthPickerLabel(
-                    label: showAllTime
-                        ? 'Tất cả giao dịch'
-                        : 'Tháng ${month.month}, ${month.year}',
-                    initialAllTime: showAllTime,
-                    onPicked: (result) => dispatchMonthFilter(context, result),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-        // Sign out instead of the "Ghi chi tiêu" quick action — settings
-        // is the natural home for account actions.
-        _SignOutButton(compact: true),
-      ],
-    );
-  }
-}
-
-/// Sign-out button used in the settings header (icon + label pill).
 class _SignOutButton extends StatelessWidget {
   final bool compact;
 

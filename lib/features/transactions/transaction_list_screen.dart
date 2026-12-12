@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/blocs/transaction/transaction_bloc.dart';
 import '../../core/models/transaction_model.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
-import '../../core/widgets/month_picker_dialog.dart';
+import '../../core/widgets/shell_header.dart';
 import '../../core/widgets/skeleton_loader.dart';
 
 /// Transaction history screen — "Lịch sử giao dịch" (design code.html).
@@ -71,12 +70,6 @@ class _TransactionListViewState extends State<_TransactionListView> {
                 final transactions = effective is TransactionLoaded
                     ? effective.transactions
                     : <TransactionModel>[];
-                final selectedMonth = effective is TransactionLoaded
-                    ? effective.selectedMonth
-                    : null;
-                final showAllTime = effective is TransactionLoaded
-                    ? effective.showAllTime
-                    : false;
                 final error = effective is TransactionFailure
                     ? effective.error
                     : null;
@@ -92,14 +85,10 @@ class _TransactionListViewState extends State<_TransactionListView> {
 
                 return _HistoryContent(
                   transactions: transactions,
-                  selectedMonth: selectedMonth,
-                  showAllTime: showAllTime,
                   query: _query,
                   filter: _filter,
                   onQueryChanged: (q) => setState(() => _query = q),
                   onFilterChanged: (f) => setState(() => _filter = f),
-                  onMonthPicked: (result) =>
-                      dispatchMonthFilter(context, result),
                 );
               },
             ),
@@ -115,50 +104,38 @@ class _TransactionListViewState extends State<_TransactionListView> {
 // ----------------------------------------------------------------------
 class _HistoryContent extends StatelessWidget {
   final List<TransactionModel> transactions;
-  final DateTime? selectedMonth;
-
-  /// True when the "Tất cả giao dịch" filter is active — the list shows
-  /// every transaction, grouped by day across months.
-  final bool showAllTime;
   final String query;
   final String filter;
   final ValueChanged<String> onQueryChanged;
   final ValueChanged<String> onFilterChanged;
-  final ValueChanged<MonthPickerResult> onMonthPicked;
 
   const _HistoryContent({
     required this.transactions,
-    required this.selectedMonth,
-    required this.showAllTime,
     required this.query,
     required this.filter,
     required this.onQueryChanged,
     required this.onFilterChanged,
-    required this.onMonthPicked,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final now = DateTime.now();
-    final month = selectedMonth ?? DateTime(now.year, now.month);
-    final monthLabel = showAllTime
-        ? 'Tất cả giao dịch'
-        : 'Tháng ${month.month}, ${month.year}';
 
-    final scopedTransactions = showAllTime
-        ? transactions
-        : transactions.inMonth(month);
-    final filtered = _applyFilters(scopedTransactions);
+    final filtered = _applyFilters(transactions);
     final groups = _groupByDay(filtered, now);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
       children: [
-        _ShellHeader(
-          monthLabel: monthLabel,
-          initialAllTime: showAllTime,
-          onMonthPicked: onMonthPicked,
+        ShellHeader(
+          title: 'Lịch sử giao dịch',
+          trailing: FilledButton.icon(
+            onPressed: () =>
+                context.push('/add-transaction', extra: {'type': 'expense'}),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Ghi chi tiêu'),
+          ),
         ),
         const SizedBox(height: 16),
         _SearchField(query: query, onChanged: onQueryChanged),
@@ -243,60 +220,8 @@ class _DayGroup {
 }
 
 // ----------------------------------------------------------------------
-// Shared shell header — greeting + month + "Ghi chi tiêu"
+// Shared shell header — greeting + static title + "Ghi chi tiêu"
 // ----------------------------------------------------------------------
-class _ShellHeader extends StatelessWidget {
-  final String monthLabel;
-  final bool initialAllTime;
-  final ValueChanged<MonthPickerResult> onMonthPicked;
-
-  const _ShellHeader({
-    required this.monthLabel,
-    required this.initialAllTime,
-    required this.onMonthPicked,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    var userName = 'bạn';
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      final metaName = user?.userMetadata?['full_name'] as String?;
-      userName = (metaName != null && metaName.isNotEmpty)
-          ? metaName
-          : user?.email?.split('@').first ?? 'bạn';
-    } catch (_) {
-      // Supabase not initialized (widget tests) — keep default greeting.
-    }
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Chào $userName', style: theme.textTheme.bodySmall),
-              const SizedBox(height: 2),
-              MonthPickerLabel(
-                label: monthLabel,
-                initialAllTime: initialAllTime,
-                onPicked: onMonthPicked,
-              ),
-            ],
-          ),
-        ),
-        FilledButton.icon(
-          onPressed: () =>
-              context.push('/add-transaction', extra: {'type': 'expense'}),
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('Ghi chi tiêu'),
-        ),
-      ],
-    );
-  }
-}
 
 // ----------------------------------------------------------------------
 // Search field — outlined pill with leading search icon, live filtering

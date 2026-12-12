@@ -3,13 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/blocs/transaction/transaction_bloc.dart';
 import '../../core/models/transaction_model.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
-import '../../core/widgets/month_picker_dialog.dart';
+import '../../core/widgets/shell_header.dart';
 import '../../core/widgets/skeleton_loader.dart';
 
 /// Fallback segment colors for donut segments without a category color
@@ -77,12 +76,6 @@ class _ReportsViewState extends State<_ReportsView> {
                 final transactions = effective is TransactionLoaded
                     ? effective.transactions
                     : <TransactionModel>[];
-                final selectedMonth = effective is TransactionLoaded
-                    ? effective.selectedMonth
-                    : null;
-                final showAllTime = effective is TransactionLoaded
-                    ? effective.showAllTime
-                    : false;
                 final error = effective is TransactionFailure
                     ? effective.error
                     : null;
@@ -93,12 +86,8 @@ class _ReportsViewState extends State<_ReportsView> {
 
                 return _ReportsContent(
                   transactions: transactions,
-                  selectedMonth: selectedMonth,
-                  showAllTime: showAllTime,
                   type: _type,
                   onTypeChanged: (t) => setState(() => _type = t),
-                  onMonthPicked: (result) =>
-                      dispatchMonthFilter(context, result),
                 );
               },
             ),
@@ -114,79 +103,36 @@ class _ReportsViewState extends State<_ReportsView> {
 // ----------------------------------------------------------------------
 class _ReportsContent extends StatelessWidget {
   final List<TransactionModel> transactions;
-  final DateTime? selectedMonth;
-
-  /// True when the "Tất cả giao dịch" filter is active — the charts cover
-  /// every transaction and the month-over-month delta badge is hidden.
-  final bool showAllTime;
   final String type;
   final ValueChanged<String> onTypeChanged;
-  final ValueChanged<MonthPickerResult> onMonthPicked;
 
   const _ReportsContent({
     required this.transactions,
-    required this.selectedMonth,
-    required this.showAllTime,
     required this.type,
     required this.onTypeChanged,
-    required this.onMonthPicked,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final now = DateTime.now();
-    final month = selectedMonth ?? DateTime(now.year, now.month);
-    final monthLabel = showAllTime
-        ? 'Tất cả giao dịch'
-        : 'Tháng ${month.month}, ${month.year}';
 
-    // Selected month + previous month figures for the delta badge.
-    final monthStart = DateTime(month.year, month.month, 1);
-    final monthEnd = DateTime(month.year, month.month + 1, 1);
-    final prevStart = DateTime(month.year, month.month - 1, 1);
-
-    double totalIn(DateTime from, DateTime to) => transactions
-        .where(
-          (t) =>
-              t.type == type &&
-              !t.transactionDate.isBefore(from) &&
-              t.transactionDate.isBefore(to),
-        )
-        .fold(0.0, (sum, t) => sum + t.amount);
-
-    // The month-over-month delta only makes sense for a single month.
-    String? deltaLabel;
-    if (!showAllTime) {
-      final current = totalIn(monthStart, monthEnd);
-      final previous = totalIn(prevStart, monthStart);
-      final delta = previous > 0
-          ? ((current - previous) / previous * 100).round()
-          : null;
-      final prevMonthName = 'T${month.month - 1 == 0 ? 12 : month.month - 1}';
-      deltaLabel = delta == null
-          ? '— so với $prevMonthName'
-          : '${delta >= 0 ? '+' : ''}$delta% so với $prevMonthName';
-    }
-
-    final monthTransactions = showAllTime
-        ? transactions.where((t) => t.type == type).toList()
-        : transactions
-              .where(
-                (t) =>
-                    t.type == type &&
-                    !t.transactionDate.isBefore(monthStart) &&
-                    t.transactionDate.isBefore(monthEnd),
-              )
-              .toList();
+    // Charts cover every transaction of the selected type — there is no
+    // month scope anymore.
+    final scopedTransactions = transactions
+        .where((t) => t.type == type)
+        .toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
       children: [
-        _ShellHeader(
-          monthLabel: monthLabel,
-          initialAllTime: showAllTime,
-          onMonthPicked: onMonthPicked,
+        ShellHeader(
+          title: 'Báo cáo',
+          trailing: FilledButton.icon(
+            onPressed: () =>
+                context.push('/add-transaction', extra: {'type': 'expense'}),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Ghi chi tiêu'),
+          ),
         ),
         const SizedBox(height: 16),
         // Period & type toggle + MoM delta badge
@@ -219,90 +165,26 @@ class _ReportsContent extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            if (deltaLabel != null)
-              Text(
-                deltaLabel,
-                style: theme.textTheme.bodySmall!.copyWith(
-                  color: theme.colorScheme.secondary,
-                ),
-              ),
           ],
         ),
         const SizedBox(height: 16),
         _DonutCard(
           title: type == 'expense' ? 'Cơ cấu chi tiêu' : 'Cơ cấu thu nhập',
-          transactions: monthTransactions,
+          transactions: scopedTransactions,
           accent: type == 'expense'
               ? theme.colorScheme.primary
               : theme.colorScheme.secondary,
-          emptyText: showAllTime
-              ? 'Chưa có giao dịch nào'
-              : 'Chưa có giao dịch nào trong tháng này',
+          emptyText: 'Chưa có giao dịch nào',
         ),
         const SizedBox(height: 16),
         _WeeklyTrendCard(
           title: type == 'expense'
               ? 'Chi tiêu theo ngày'
               : 'Thu nhập theo ngày',
-          transactions: monthTransactions,
+          transactions: scopedTransactions,
           accent: type == 'expense'
               ? theme.colorScheme.primary
               : theme.colorScheme.secondary,
-        ),
-      ],
-    );
-  }
-}
-
-// ----------------------------------------------------------------------
-// Shell header (same language as the history screen)
-// ----------------------------------------------------------------------
-class _ShellHeader extends StatelessWidget {
-  final String monthLabel;
-  final bool initialAllTime;
-  final ValueChanged<MonthPickerResult> onMonthPicked;
-
-  const _ShellHeader({
-    required this.monthLabel,
-    required this.initialAllTime,
-    required this.onMonthPicked,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    var userName = 'bạn';
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      final metaName = user?.userMetadata?['full_name'] as String?;
-      userName = (metaName != null && metaName.isNotEmpty)
-          ? metaName
-          : user?.email?.split('@').first ?? 'bạn';
-    } catch (_) {
-      // Supabase not initialized (widget tests) — keep default greeting.
-    }
-
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Chào $userName', style: theme.textTheme.bodySmall),
-              const SizedBox(height: 2),
-              MonthPickerLabel(
-                label: monthLabel,
-                initialAllTime: initialAllTime,
-                onPicked: onMonthPicked,
-              ),
-            ],
-          ),
-        ),
-        FilledButton.icon(
-          onPressed: () =>
-              context.push('/add-transaction', extra: {'type': 'expense'}),
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('Ghi chi tiêu'),
         ),
       ],
     );

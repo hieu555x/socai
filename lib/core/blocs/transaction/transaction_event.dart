@@ -52,3 +52,15 @@ class DeleteTransaction extends TransactionEvent {
   @override
   List<Object?> get props => [id];
 }
+
+/// Deletes several transactions in one pass — one loading state, one
+/// success snackbar. Used by the Sổ nợ screen to remove every debt
+/// transaction behind one aggregated card.
+class DeleteTransactions extends TransactionEvent {
+  final List<TransactionModel> transactions;
+
+  const DeleteTransactions({required this.transactions});
+
+  @override
+  List<Object?> get props => [transactions];
+}

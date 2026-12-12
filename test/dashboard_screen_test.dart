@@ -83,9 +83,8 @@ void main() {
       // once as filter chips — hence findsWidgets.
       expect(find.text('Thu nhập'), findsWidgets);
       expect(find.text('Chi tiêu'), findsWidgets);
-      // Budget card title is "Ngân sách Tháng N" — the trailing space
-      // excludes the exact "Ngân sách" nav label.
-      expect(find.textContaining('Ngân sách '), findsOneWidget);
+      // Budget card title — the budget now equals the recorded income.
+      expect(find.text('Tổng ngân sách'), findsOneWidget);
     });
     testWidgets('filters transactions with chips', (tester) async {
       final now = DateTime.now();
@@ -124,15 +123,32 @@ void main() {
 
       // Tap the "Chi tiêu" FILTER CHIP (distinguish from the expense
       // summary card with the same label).
-      await tester.tap(
+      Future<void> tapChip(String label) => tester.tap(
         find.byWidgetPredicate(
-          (w) => w is FilterChip && ((w.label as Text?)?.data == 'Chi tiêu'),
+          (w) => w is FilterChip && ((w.label as Text?)?.data == label),
         ),
       );
+
+      await tapChip('Chi tiêu');
       await tester.pump();
 
       expect(find.text('Cà phê sáng'), findsOneWidget);
       expect(find.text('Lương tháng'), findsNothing);
+
+      // Single select: choosing "Thu nhập" replaces "Chi tiêu" — both can
+      // never be active at once.
+      await tapChip('Thu nhập');
+      await tester.pump();
+
+      expect(find.text('Lương tháng'), findsOneWidget);
+      expect(find.text('Cà phê sáng'), findsNothing);
+
+      // "Tất cả" brings both back.
+      await tapChip('Tất cả');
+      await tester.pump();
+
+      expect(find.text('Cà phê sáng'), findsOneWidget);
+      expect(find.text('Lương tháng'), findsOneWidget);
     });
 
     testWidgets('shows error banner on failure with retry', (tester) async {

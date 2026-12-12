@@ -18,22 +18,10 @@ class TransactionLoading extends TransactionState {
 class TransactionLoaded extends TransactionState {
   final List<TransactionModel> transactions;
 
-  /// Month used to display transaction data across tab screens. Null means
-  /// the current month. Ignored while [showAllTime] is true.
-  final DateTime? selectedMonth;
-
-  /// True when the "Tất cả giao dịch" filter is active — screens show every
-  /// transaction instead of a single month.
-  final bool showAllTime;
-
-  const TransactionLoaded({
-    required this.transactions,
-    this.selectedMonth,
-    this.showAllTime = false,
-  });
+  const TransactionLoaded({required this.transactions});
 
   @override
-  List<Object?> get props => [transactions, selectedMonth, showAllTime];
+  List<Object?> get props => [transactions];
 }
 
 class TransactionOperationSuccess extends TransactionState {

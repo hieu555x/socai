@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -44,6 +46,20 @@ class _TransactionDetailState extends State<_TransactionDetailView> {
   /// within the timeout performs the delete.
   bool _deleteArmed = false;
 
+  /// True while our own DeleteTransaction is in flight. Drives the loading
+  /// overlay; the screen pops only after the bloc confirms the delete.
+  bool _deleting = false;
+
+  /// Auto-disarms the armed delete button after a moment (design's two-tap
+  /// pattern). Canceled on dispose/confirm so it never leaks.
+  Timer? _disarmTimer;
+
+  @override
+  void dispose() {
+    _disarmTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -51,8 +67,12 @@ class _TransactionDetailState extends State<_TransactionDetailView> {
   }
 
   void _confirmDelete(TransactionModel transaction) {
+    setState(() {
+      _deleting = true;
+      _deleteArmed = false;
+    });
+    _disarmTimer?.cancel();
     context.read<TransactionBloc>().add(DeleteTransaction(id: transaction.id));
-    if (context.mounted) context.pop();
   }
 
   @override
@@ -61,67 +81,98 @@ class _TransactionDetailState extends State<_TransactionDetailView> {
     final colorScheme = theme.colorScheme;
     final initial = widget.initialTransaction;
 
-    return Scaffold(
-      backgroundColor: colorScheme.surface,
-      body: BlocConsumer<TransactionBloc, TransactionState>(
-        listener: (context, state) {
-          // After a successful delete the pop already happened in
-          // _confirmDelete; nothing to react to here.
-        },
-        buildWhen: (previous, current) {
-          if (current is TransactionOperationSuccess) return false;
-          return true;
-        },
-        builder: (context, state) {
-          // Freshest version of this transaction from the bloc stream.
-          TransactionModel trans = initial;
-          bool deleted = false;
-          if (state is TransactionLoaded) {
-            final match = state.transactions.where((t) => t.id == initial.id);
-            if (match.isEmpty) {
-              deleted = true; // removed by another surface (realtime)
-            } else {
-              trans = match.first;
+    return PopScope(
+      canPop: !_deleting,
+      child: Scaffold(
+        backgroundColor: colorScheme.surface,
+        body: BlocConsumer<TransactionBloc, TransactionState>(
+          listener: (context, state) {
+            if (!_deleting) return; // only our own delete flow
+            if (state is TransactionOperationSuccess) {
+              setState(() => _deleting = false);
+              if (context.mounted) context.pop();
+            } else if (state is TransactionFailure) {
+              setState(() => _deleting = false);
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  SnackBar(
+                    content: Text('Không thể xóa giao dịch: ${state.error}'),
+                  ),
+                );
             }
-          }
-
-          final income = trans.type == 'income';
-          final categoryState = context.watch<CategoryCubit>().state;
-          CategoryModel? category;
-          if (categoryState is CategoryLoaded) {
-            for (final c in categoryState.categories) {
-              if (c.id == trans.categoryId) {
-                category = c;
-                break;
+          },
+          buildWhen: (previous, current) {
+            if (current is TransactionOperationSuccess) return false;
+            return true;
+          },
+          builder: (context, state) {
+            // Freshest version of this transaction from the bloc stream.
+            TransactionModel trans = initial;
+            bool deleted = false;
+            if (state is TransactionLoaded) {
+              final match = state.transactions.where((t) => t.id == initial.id);
+              if (match.isEmpty) {
+                deleted = true; // removed by another surface (realtime)
+              } else {
+                trans = match.first;
               }
             }
-          }
 
-          return SafeArea(
-            child: Column(
+            final income = trans.type == 'income';
+            final categoryState = context.watch<CategoryCubit>().state;
+            CategoryModel? category;
+            if (categoryState is CategoryLoaded) {
+              for (final c in categoryState.categories) {
+                if (c.id == trans.categoryId) {
+                  category = c;
+                  break;
+                }
+              }
+            }
+
+            return Stack(
               children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                SafeArea(
+                  child: Column(
                     children: [
-                      _buildHeader(context, theme),
-                      const SizedBox(height: 16),
-                      if (deleted)
-                        _DeletedNotice(initial: initial)
-                      else ...[
-                        _buildHeroCard(context, theme, trans, income, category),
-                        const SizedBox(height: 16),
-                        _buildAttributesCard(context, theme, trans, category),
-                      ],
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                          children: [
+                            _buildHeader(context, theme),
+                            const SizedBox(height: 16),
+                            if (deleted)
+                              _DeletedNotice(initial: initial)
+                            else ...[
+                              _buildHeroCard(
+                                context,
+                                theme,
+                                trans,
+                                income,
+                                category,
+                              ),
+                              const SizedBox(height: 16),
+                              _buildAttributesCard(
+                                context,
+                                theme,
+                                trans,
+                                category,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (!deleted)
+                        _buildBottomActions(context, theme, trans, income),
                     ],
                   ),
                 ),
-                if (!deleted)
-                  _buildBottomActions(context, theme, trans, income),
+                if (_deleting) const _DeletingOverlay(),
               ],
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -407,7 +458,8 @@ class _TransactionDetailState extends State<_TransactionDetailView> {
                     _deleteArmed = true;
                   });
                   // Auto-disarm after a moment (design's two-tap pattern).
-                  Future.delayed(const Duration(seconds: 4), () {
+                  _disarmTimer?.cancel();
+                  _disarmTimer = Timer(const Duration(seconds: 4), () {
                     if (mounted && _deleteArmed) {
                       setState(() => _deleteArmed = false);
                     }
@@ -430,6 +482,53 @@ class _TransactionDetailState extends State<_TransactionDetailView> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ----------------------------------------------------------------------
+// Deleting overlay — scrim + loader while the delete is in flight.
+// Colors follow the theme (surface container card on a scrim) so both
+// light and dark appearances read correctly.
+// ----------------------------------------------------------------------
+class _DeletingOverlay extends StatelessWidget {
+  const _DeletingOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = DesignTokens.of(context);
+
+    return ColoredBox(
+      color: colorScheme.scrim.withValues(alpha: 0.4),
+      child: Center(
+        child: Semantics(
+          label: 'Đang xóa giao dịch',
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+            decoration: BoxDecoration(
+              color: tokens.surfaceContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: CircularProgressIndicator(strokeWidth: 3),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Đang xóa giao dịch...',
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

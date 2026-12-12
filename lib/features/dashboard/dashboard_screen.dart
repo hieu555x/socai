@@ -5,21 +5,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/blocs/transaction/transaction_bloc.dart';
 import '../../core/models/transaction_model.dart';
-import '../../core/services/budget_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
-import '../../core/widgets/month_picker_dialog.dart';
+import '../../core/widgets/shell_header.dart';
 import '../../core/widgets/skeleton_loader.dart';
-
-/// Fallback monthly budget limit (VND) when none is saved on Supabase.
-const double kDefaultMonthlyBudget = 12000000;
 
 /// Home screen — "Tổng quan số dư & chi tiêu" (design.html).
 ///
 /// Layout per design: compact greeting header with "Ghi chi tiêu" action,
-/// hero balance card with daily-allowance pill, two-column income/expense
-/// summary, monthly budget progress, filter chips + recent transactions
-/// list, floating pill bottom nav.
+/// hero balance card, two-column income/expense summary, total budget
+/// progress (the budget equals the recorded income), filter chips + recent
+/// transactions list, floating pill bottom nav.
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
@@ -70,12 +66,6 @@ class _DashboardViewState extends State<_DashboardView> {
           final transactions = effectiveState is TransactionLoaded
               ? effectiveState.transactions
               : <TransactionModel>[];
-          final selectedMonth = effectiveState is TransactionLoaded
-              ? effectiveState.selectedMonth
-              : null;
-          final showAllTime = effectiveState is TransactionLoaded
-              ? effectiveState.showAllTime
-              : false;
           final error = effectiveState is TransactionFailure
               ? effectiveState.error
               : null;
@@ -83,12 +73,9 @@ class _DashboardViewState extends State<_DashboardView> {
           return SafeArea(
             child: _DashboardContent(
               transactions: transactions,
-              selectedMonth: selectedMonth,
-              showAllTime: showAllTime,
               error: error,
               onRetry: () =>
                   context.read<TransactionBloc>().add(const LoadTransactions()),
-              onMonthPicked: (result) => dispatchMonthFilter(context, result),
               onSignOut: _signOut,
             ),
           );
@@ -100,23 +87,14 @@ class _DashboardViewState extends State<_DashboardView> {
 
 class _DashboardContent extends StatefulWidget {
   final List<TransactionModel> transactions;
-  final DateTime? selectedMonth;
-
-  /// True when the "Tất cả giao dịch" filter is active — overview and the
-  /// recent list show every transaction.
-  final bool showAllTime;
   final String? error;
   final VoidCallback onRetry;
-  final ValueChanged<MonthPickerResult> onMonthPicked;
   final VoidCallback onSignOut;
 
   const _DashboardContent({
     required this.transactions,
-    required this.selectedMonth,
-    required this.showAllTime,
     required this.error,
     required this.onRetry,
-    required this.onMonthPicked,
     required this.onSignOut,
   });
 
@@ -125,76 +103,18 @@ class _DashboardContent extends StatefulWidget {
 }
 
 class _DashboardContentState extends State<_DashboardContent> {
-  final BudgetService _budgetService = BudgetService();
+  /// Single-select transaction filter (design chips: Tất cả / Chi tiêu /
+  /// Thu nhập) — the user picks exactly one, same as the history screen.
+  String _filter = 'all';
 
-  /// Total monthly limit loaded from Supabase; null until loaded.
-  double? _totalLimit;
-
-  /// Multi-select transaction filter (design chips: Tất cả / Chi tiêu /
-  /// Thu nhập).
-  final Set<String> _filters = {'all'};
-
-  @override
-  void initState() {
-    super.initState();
-    _loadTotalLimit();
-  }
-
-  Future<void> _loadTotalLimit() async {
-    final budgets = await _budgetService.loadBudgets();
-    if (!mounted) return;
-    setState(() {
-      _totalLimit =
-          budgets.where((b) => b.isTotal).map((b) => b.amount).firstOrNull ??
-          kDefaultMonthlyBudget;
-    });
-  }
-
-  void _toggleFilter(String value) {
-    setState(() {
-      if (value == 'all') {
-        _filters
-          ..clear()
-          ..add('all');
-        return;
-      }
-      _filters.remove('all');
-      if (_filters.contains(value)) {
-        _filters.remove(value);
-      } else {
-        _filters.add(value);
-      }
-      if (_filters.isEmpty) _filters.add('all');
-    });
+  void _selectFilter(String value) {
+    setState(() => _filter = value);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final now = DateTime.now();
-    final selectedMonth = widget.selectedMonth ?? DateTime(now.year, now.month);
-    final monthLabel = widget.showAllTime
-        ? 'Tất cả giao dịch'
-        : 'Tháng ${selectedMonth.month}, ${selectedMonth.year}';
-    final monthTransactions = widget.showAllTime
-        ? widget.transactions
-        : widget.transactions.inMonth(selectedMonth);
-    // Budgets are monthly limits, so the budget card always stays scoped to
-    // the selected (or current) month even in all-time mode.
-    final budgetTransactions = widget.transactions.inMonth(selectedMonth);
-    // Supabase may be uninitialized in widget tests — read the user lazily
-    // and fall back to a generic greeting. Prefer full_name from the auth
-    // metadata written at signup; fall back to the email prefix.
-    var userName = 'bạn';
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      final metaName = user?.userMetadata?['full_name'] as String?;
-      userName = (metaName != null && metaName.isNotEmpty)
-          ? metaName
-          : user?.email?.split('@').first ?? 'bạn';
-    } catch (_) {
-      // Supabase not initialized (widget tests) — keep default greeting.
-    }
+    final transactions = widget.transactions;
 
     return RefreshIndicator(
       color: theme.colorScheme.primary,
@@ -206,20 +126,20 @@ class _DashboardContentState extends State<_DashboardContent> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          _buildHeader(context, userName, monthLabel),
+          _buildHeader(context),
           const SizedBox(height: 16),
           if (widget.error != null)
             _buildErrorBanner(context)
-          else if (monthTransactions.isEmpty)
+          else if (transactions.isEmpty)
             _buildEmptyState(context)
           else ...[
-            _buildFinanceOverview(context, selectedMonth, monthTransactions),
+            _buildFinanceOverview(context, transactions),
             const SizedBox(height: 16),
-            _buildBudgetSection(context, selectedMonth, budgetTransactions),
+            _buildBudgetSection(context, transactions),
             const SizedBox(height: 16),
-            FilterChipRow(selected: _filters, onToggle: _toggleFilter),
+            FilterChipRow(selected: {_filter}, onToggle: _selectFilter),
             const SizedBox(height: 12),
-            _buildRecentTransactions(context, monthTransactions),
+            _buildRecentTransactions(context, transactions),
           ],
         ],
       ),
@@ -227,40 +147,19 @@ class _DashboardContentState extends State<_DashboardContent> {
   }
 
   // ------------------------------------------------------------------
-  // Header — greeting + month picker + theme/logout + "Ghi chi tiêu"
+  // Header — greeting + static title + "Ghi chi tiêu"
   // ------------------------------------------------------------------
-  Widget _buildHeader(
-    BuildContext context,
-    String userName,
-    String monthLabel,
-  ) {
-    final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Chào $userName', style: theme.textTheme.bodySmall),
-              const SizedBox(height: 2),
-              MonthPickerLabel(
-                label: monthLabel,
-                initialAllTime: widget.showAllTime,
-                onPicked: widget.onMonthPicked,
-              ),
-            ],
-          ),
-        ),
-        FilledButton.icon(
-          onPressed: () =>
-              context.push('/add-transaction', extra: {'type': 'expense'}),
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('Ghi chi tiêu'),
-        ),
-        // The three-dot menu is gone — theme switching and sign-out now
-        // live on the Settings tab.
-      ],
+  Widget _buildHeader(BuildContext context) {
+    return ShellHeader(
+      title: 'Sổ Chi Tiêu',
+      trailing: FilledButton.icon(
+        onPressed: () =>
+            context.push('/add-transaction', extra: {'type': 'expense'}),
+        icon: const Icon(Icons.add, size: 18),
+        label: const Text('Ghi chi tiêu'),
+      ),
+      // The three-dot menu is gone — theme switching and sign-out now
+      // live on the Settings tab.
     );
   }
 
@@ -278,43 +177,20 @@ class _DashboardContentState extends State<_DashboardContent> {
   // ------------------------------------------------------------------
   Widget _buildFinanceOverview(
     BuildContext context,
-    DateTime selectedMonth,
-    List<TransactionModel> monthTransactions,
+    List<TransactionModel> transactions,
   ) {
-    final startOfMonth = DateTime(selectedMonth.year, selectedMonth.month, 1);
-    final endOfMonth = DateTime(selectedMonth.year, selectedMonth.month + 1, 1);
-
-    double monthlyTotal(String type) => monthTransactions
+    double totalOf(String type) => transactions
         .where((t) => t.type == type)
         .fold(0.0, (sum, t) => sum + t.amount);
 
-    final income = monthlyTotal('income');
-    final expense = monthlyTotal('expense');
+    final income = totalOf('income');
+    final expense = totalOf('expense');
     final balance = income - expense;
-
-    final now = DateTime.now();
-    // The daily allowance only makes sense for the current month — never in
-    // all-time mode or for past/future months.
-    final isCurrentMonth =
-        !widget.showAllTime &&
-        selectedMonth.year == now.year &&
-        selectedMonth.month == now.month;
-    final daysInMonth = endOfMonth.difference(startOfMonth).inDays;
-    final daysLeft = isCurrentMonth
-        ? endOfMonth.difference(now).inDays.clamp(1, daysInMonth)
-        : 0;
-    final dailyAllowance = isCurrentMonth && balance > 0
-        ? balance / daysLeft
-        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        BalanceCard(
-          userName: 'bạn',
-          balance: balance,
-          dailyAllowance: dailyAllowance,
-        ),
+        BalanceCard(userName: 'bạn', balance: balance),
         const SizedBox(height: 12),
         IncomeExpenseSummary(income: income, expense: expense),
         const SizedBox(height: 12),
@@ -337,26 +213,26 @@ class _DashboardContentState extends State<_DashboardContent> {
   }
 
   // ------------------------------------------------------------------
-  // Budget — monthly progress card
+  // Budget — progress card; the total budget equals the recorded income
   // ------------------------------------------------------------------
   Widget _buildBudgetSection(
     BuildContext context,
-    DateTime selectedMonth,
-    List<TransactionModel> monthTransactions,
+    List<TransactionModel> transactions,
   ) {
-    final spent = monthTransactions
+    final spent = transactions
         .where((t) => t.type == 'expense')
+        .fold(0.0, (sum, t) => sum + t.amount);
+    final budget = transactions
+        .where((t) => t.type == 'income')
         .fold(0.0, (sum, t) => sum + t.amount);
 
     return BudgetCard(
       spent: spent,
-      // Real limit saved on Supabase; falls back to the default while
-      // loading or when the user hasn't set one.
-      limit: _totalLimit ?? kDefaultMonthlyBudget,
-      // go (not push): switches to the Budget TAB — same as tapping the
-      // pill nav item, highlighting the Budget tab instead of stacking a
-      // screen on the dashboard branch.
-      onTap: () => context.go('/budget'),
+      limit: budget,
+      // go (not push): switches to the Sổ nợ TAB — same as tapping the
+      // pill nav item, highlighting the tab instead of stacking a screen
+      // on the dashboard branch.
+      onTap: () => context.go('/debts'),
     );
   }
 
@@ -364,20 +240,19 @@ class _DashboardContentState extends State<_DashboardContent> {
   // Recent transactions — filter chips + two-line list
   // ------------------------------------------------------------------
   List<TransactionModel> _filteredTransactions(
-    List<TransactionModel> monthTransactions,
+    List<TransactionModel> transactions,
   ) {
-    final showAll = _filters.contains('all') || _filters.length == 2;
-    if (showAll) return monthTransactions;
-    return monthTransactions.where((t) => _filters.contains(t.type)).toList();
+    if (_filter == 'all') return transactions;
+    return transactions.where((t) => t.type == _filter).toList();
   }
 
   Widget _buildRecentTransactions(
     BuildContext context,
-    List<TransactionModel> monthTransactions,
+    List<TransactionModel> transactions,
   ) {
     final theme = Theme.of(context);
     final tokens = DesignTokens.of(context);
-    final recent = _filteredTransactions(monthTransactions).take(6).toList();
+    final recent = _filteredTransactions(transactions).take(6).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

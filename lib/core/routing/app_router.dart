@@ -7,8 +7,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/forgot_password_screen.dart';
-import '../../features/budget/budget_screen.dart';
-import '../../features/budget/set_budget_screen.dart';
 import '../../features/dashboard/dashboard_screen.dart';
 import '../../features/debt/add_debt_screen.dart';
 import '../../features/debt/debt_screen.dart';
@@ -36,12 +34,7 @@ class AppRouter {
   static const String dashboard = '/dashboard';
   static const String reports = '/reports';
 
-  /// Budget tab (Ngân sách) — total budget (the recorded income) and
-  /// per-category limits.
-  static const String budget = '/budget';
-  static const String setBudget = '/set-budget';
-
-  /// Debt ledger (Sổ nợ) — pushed from the Ngân sách screen; the debt
+  /// Debt ledger tab (Sổ nợ) — cho vay / đi vay / tất toán. The debt
   /// categories stay out of the regular transaction form's picker.
   static const String debts = '/debts';
   static const String addDebt = '/add-debt';
@@ -113,7 +106,7 @@ class AppRouter {
 
       // Main app shell — one persistent PillNavBar hosts the 5 tabs in the
       // revised design order: Giao dịch, Báo cáo, Tổng quan (center),
-      // Ngân sách, Cài đặt. StatefulShellRoute.indexedStack keeps each
+      // Sổ nợ, Cài đặt. StatefulShellRoute.indexedStack keeps each
       // tab's scroll/state alive; the nav bar mounts exactly once.
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => _AppShell(shell: shell),
@@ -148,9 +141,9 @@ class AppRouter {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: budget,
-                name: 'budget',
-                builder: (context, state) => const BudgetScreen(),
+                path: debts,
+                name: 'debts',
+                builder: (context, state) => const DebtScreen(),
               ),
             ],
           ),
@@ -195,25 +188,7 @@ class AppRouter {
         },
       ),
 
-      // Budget limit editor (full-screen, outside the nav shell)
-      GoRoute(
-        path: setBudget,
-        name: 'set-budget',
-        builder: (context, state) {
-          final extra = state.extra as Map?;
-          return SetBudgetScreen(
-            initialCategoryId: extra?['categoryId'] as String?,
-          );
-        },
-      ),
-
-      // Debt ledger (Sổ nợ) + its entry screen (full-screen, outside the
-      // nav shell)
-      GoRoute(
-        path: debts,
-        name: 'debts',
-        builder: (context, state) => const DebtScreen(),
-      ),
+      // Debt entry screen (full-screen, outside the nav shell)
       GoRoute(
         path: addDebt,
         name: 'add-debt',
@@ -424,7 +399,7 @@ class _AppShellState extends State<_AppShell>
       NavDestination.transactions,
       NavDestination.reports,
       NavDestination.home,
-      NavDestination.budget,
+      NavDestination.debts,
       NavDestination.settings,
     ];
     return map[widget.shell.currentIndex.clamp(0, 4)];

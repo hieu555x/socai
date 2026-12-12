@@ -14,6 +14,10 @@ class TransactionModel {
   @JsonKey(name: 'category_id')
   final String? categoryId;
   final String? description;
+
+  /// Free-form note. Lives in the existing `notes` column; the debt edit
+  /// dialog is currently the only screen that reads/writes it.
+  final String? notes;
   @JsonKey(name: 'transaction_date')
   final DateTime transactionDate;
   @JsonKey(name: 'receipt_image_url')
@@ -25,7 +29,10 @@ class TransactionModel {
 
   /// Joined category row from the `*, category:categories(*)` select.
   /// Null when built without the join (writes, widget tests).
-  /// Not part of generated (de)serialization.
+  /// Read-only: it is a join alias, not a table column, so it must never
+  /// be serialized into insert/update payloads (PostgREST rejects unknown
+  /// columns with PGRST204).
+  @JsonKey(includeToJson: false)
   final CategoryModel? category;
 
   TransactionModel({
@@ -35,6 +42,7 @@ class TransactionModel {
     required this.type,
     this.categoryId,
     this.description,
+    this.notes,
     required this.transactionDate,
     this.receiptImageUrl,
     required this.createdAt,
@@ -52,6 +60,7 @@ class TransactionModel {
       type: t.type,
       categoryId: t.categoryId,
       description: t.description,
+      notes: t.notes,
       transactionDate: t.transactionDate,
       receiptImageUrl: t.receiptImageUrl,
       createdAt: t.createdAt,
@@ -70,16 +79,4 @@ class TransactionModel {
   }
 
   Map<String, dynamic> toJson() => _$TransactionModelToJson(this);
-}
-
-extension TransactionMonthFilter on List<TransactionModel> {
-  /// Returns transactions whose [TransactionModel.transactionDate] falls in
-  /// the given calendar month.
-  List<TransactionModel> inMonth(DateTime month) {
-    return where(
-      (t) =>
-          t.transactionDate.year == month.year &&
-          t.transactionDate.month == month.month,
-    ).toList();
-  }
 }

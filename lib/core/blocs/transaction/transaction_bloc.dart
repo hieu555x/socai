@@ -17,6 +17,7 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     on<UpdateTransaction>(_onUpdateTransaction);
     on<UpdateTransactions>(_onUpdateTransactions);
     on<DeleteTransaction>(_onDeleteTransaction);
+    on<DeleteTransactions>(_onDeleteTransactions);
 
     // React to auth state changes instead of subscribing once at startup:
     // - signedIn / initialSession / tokenRefreshed → (re)subscribe realtime
@@ -348,6 +349,47 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
       // Refetch silently so every screen drops the deleted row even when
       // realtime is slow/disconnected — fixes 'quay về màn hình chính
       // thì không còn gì cả'.
+      await _fetchTransactions(emit, silent: true);
+    } catch (error) {
+      emit(TransactionFailure(error: error.toString()));
+    }
+  }
+
+  /// Deletes several rows in one pass — one loading state, one success
+  /// emit, one silent refetch (same delete mapping per row as a single
+  /// [DeleteTransaction]). Used by the Sổ nợ screen to remove every debt
+  /// transaction behind one aggregated card.
+  void _onDeleteTransactions(
+    DeleteTransactions event,
+    Emitter<TransactionState> emit,
+  ) async {
+    emit(const TransactionLoading());
+    try {
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) {
+        emit(
+          const TransactionFailure(error: 'Bạn cần đăng nhập để xóa giao dịch'),
+        );
+        return;
+      }
+      // Validate every UUID before writing anything.
+      for (final transaction in event.transactions) {
+        if (transaction.id == null || !_isValidUuid(transaction.id!)) {
+          emit(TransactionFailure(error: 'ID giao dịch không hợp lệ'));
+          return;
+        }
+      }
+      for (final transaction in event.transactions) {
+        await _supabase
+            .from('transactions')
+            .delete()
+            .eq('id', transaction.id!)
+            .eq('user_id', userId);
+      }
+
+      emit(const TransactionOperationSuccess(message: 'Đã xóa khoản nợ'));
+      // Refetch silently so the ledger card disappears immediately even
+      // when realtime is slow/disconnected.
       await _fetchTransactions(emit, silent: true);
     } catch (error) {
       emit(TransactionFailure(error: error.toString()));
