@@ -8,6 +8,7 @@ import '../../core/blocs/category/category_cubit.dart';
 import '../../core/blocs/transaction/transaction_bloc.dart';
 import '../../core/models/category_model.dart';
 import '../../core/models/transaction_model.dart';
+import '../../core/services/debt_service.dart' show isDebtCategoryName;
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart' show DesignCard, monoStyle;
 
@@ -39,21 +40,47 @@ String? resolveDescription({
   return null;
 }
 
+/// Merges a picked calendar day with the currently recorded time-of-day so
+/// changing the date in the picker does not reset the hour to 00:00.
+DateTime mergeDateKeepingTime({
+  required DateTime picked,
+  required DateTime current,
+}) {
+  return DateTime(
+    picked.year,
+    picked.month,
+    picked.day,
+    current.hour,
+    current.minute,
+    current.second,
+    current.millisecond,
+    current.microsecond,
+  );
+}
+
 class TransactionFormScreen extends StatelessWidget {
   final TransactionModel? transaction;
 
-  const TransactionFormScreen({super.key, this.transaction});
+  /// Optional preset ('income'/'expense') from the route — applied in
+  /// initState so the matching category set loads on the first try.
+  final String? initialType;
+
+  const TransactionFormScreen({super.key, this.transaction, this.initialType});
 
   @override
   Widget build(BuildContext context) {
-    return _TransactionFormView(transaction: transaction);
+    return _TransactionFormView(
+      transaction: transaction,
+      initialType: initialType,
+    );
   }
 }
 
 class _TransactionFormView extends StatefulWidget {
   final TransactionModel? transaction;
+  final String? initialType;
 
-  const _TransactionFormView({this.transaction});
+  const _TransactionFormView({this.transaction, this.initialType});
 
   @override
   State<_TransactionFormView> createState() => _TransactionFormViewState();
@@ -68,7 +95,6 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
   String _selectedCategory = '';
   DateTime _selectedDate = DateTime.now();
   bool _isLoading = false;
-  bool _extraTypeApplied = false;
 
   final NumberFormat _vnd = NumberFormat('#,##0', 'vi_VN');
 
@@ -82,23 +108,13 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
       _selectedCategory = widget.transaction!.categoryId ?? '';
       _selectedDate = widget.transaction!.transactionDate;
     }
+    // Apply the route's type hint (income/expense) BEFORE loading, so the
+    // income form loads income categories — not the 'expense' default.
+    if (widget.transaction == null && widget.initialType != null) {
+      _selectedType = widget.initialType!;
+    }
     // Load default categories for the initially selected type.
     context.read<CategoryCubit>().loadByType(_selectedType);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Apply the route's type hint (income/expense) exactly once so later
-    // rebuilds (keyboard insets, focus changes) never override the user's
-    // toggle.
-    if (!_extraTypeApplied) {
-      final extra = GoRouterState.of(context).extra;
-      if (extra is Map && extra['type'] != null) {
-        _selectedType = extra['type'] as String;
-      }
-      _extraTypeApplied = true;
-    }
   }
 
   @override
@@ -154,7 +170,13 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
       lastDate: DateTime(2030),
     );
     if (picked != null) {
-      setState(() => _selectedDate = picked);
+      setState(() {
+        // showDatePicker returns midnight — keep the recorded hour instead.
+        _selectedDate = mergeDateKeepingTime(
+          picked: picked,
+          current: _selectedDate,
+        );
+      });
     }
   }
 
@@ -270,7 +292,11 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
         _RoundIconButton(
           icon: Icons.arrow_back,
           tooltip: 'Quay lại',
-          onTap: () => context.pop(),
+          // Guard: when the form is the only route in the stack (deep link
+          // or restored state), pop() has nothing to pop — go back to the
+          // dashboard tab instead of leaving the app.
+          onTap: () =>
+              context.canPop() ? context.pop() : context.go('/dashboard'),
         ),
         Expanded(
           child: Text(
@@ -429,9 +455,18 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
                 ),
               );
             }
-            final categories = state is CategoryLoaded
+            final allCategories = state is CategoryLoaded
                 ? state.categories
                 : <CategoryModel>[];
+            // Debt-ledger categories are handled in the dedicated Sổ nợ
+            // screen — hide them from the regular picker, but keep the
+            // current selection visible when editing a debt transaction.
+            final categories = allCategories
+                .where(
+                  (c) =>
+                      c.id == _selectedCategory || !isDebtCategoryName(c.name),
+                )
+                .toList();
             if (categories.isEmpty) {
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),

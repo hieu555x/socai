@@ -1,17 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/forgot_password_screen.dart';
-import '../../features/dashboard/dashboard_screen.dart';
-import '../../features/reports/reports_screen.dart';
 import '../../features/budget/budget_screen.dart';
 import '../../features/budget/set_budget_screen.dart';
+import '../../features/dashboard/dashboard_screen.dart';
+import '../../features/debt/add_debt_screen.dart';
+import '../../features/debt/debt_screen.dart';
+import '../../features/reports/reports_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/transactions/transaction_list_screen.dart';
 import '../../features/transactions/transaction_form_screen.dart';
 import '../../features/transactions/transaction_detail_screen.dart';
+import '../../features/splash/splash_screen.dart';
 import '../models/transaction_model.dart';
 import '../widgets/dashboard_widgets.dart' show NavDestination, PillNavBar;
 
@@ -23,12 +29,22 @@ class AppRouter {
   AppRouter._(); // Private constructor to prevent instantiation
 
   /// Route names as constants for type-safe navigation
+  static const String splash = '/splash';
   static const String login = '/login';
   static const String register = '/register';
   static const String forgotPassword = '/forgot-password';
   static const String dashboard = '/dashboard';
   static const String reports = '/reports';
+
+  /// Budget tab (Ngân sách) — total budget (the recorded income) and
+  /// per-category limits.
   static const String budget = '/budget';
+  static const String setBudget = '/set-budget';
+
+  /// Debt ledger (Sổ nợ) — pushed from the Ngân sách screen; the debt
+  /// categories stay out of the regular transaction form's picker.
+  static const String debts = '/debts';
+  static const String addDebt = '/add-debt';
   static const String transactions = '/transactions';
   static const String addTransaction = '/add-transaction';
   static const String editTransaction = '/edit-transaction';
@@ -40,11 +56,14 @@ class AppRouter {
     GoRouterState state,
   ) async {
     final session = Supabase.instance.client.auth.currentSession;
-    // Allow access to auth pages when not authenticated
+    // Allow access to auth pages and the launch screen when not
+    // authenticated — the splash routes onward itself and the redirect
+    // below then picks dashboard or login from the session.
     if (session == null &&
         (state.matchedLocation == login ||
             state.matchedLocation == register ||
-            state.matchedLocation == forgotPassword)) {
+            state.matchedLocation == forgotPassword ||
+            state.matchedLocation == splash)) {
       return null;
     }
     // Redirect unauthenticated users to login
@@ -62,10 +81,17 @@ class AppRouter {
 
   /// GoRouter configuration with all application routes
   static final GoRouter router = GoRouter(
-    initialLocation: login,
+    initialLocation: splash,
     debugLogDiagnostics: true,
     redirect: _redirectIfNotAuthenticated,
     routes: [
+      // Launch screen — full-screen, outside the nav shell
+      GoRoute(
+        path: splash,
+        name: 'splash',
+        builder: (context, state) => const SplashScreen(),
+      ),
+
       // Auth routes
       // Combined auth screen — /login and /register show the same screen
       // with a different initial mode (segmented toggle switches in place).
@@ -144,7 +170,13 @@ class AppRouter {
       GoRoute(
         path: addTransaction,
         name: 'add-transaction',
-        builder: (context, state) => const TransactionFormScreen(),
+        builder: (context, state) {
+          // Optional type hint (income/expense) as a constructor param —
+          // reading it inside the widget after initState is too late (the
+          // default 'expense' categories would already be loading).
+          final extra = state.extra as Map?;
+          return TransactionFormScreen(initialType: extra?['type'] as String?);
+        },
       ),
       GoRoute(
         path: editTransaction,
@@ -155,23 +187,37 @@ class AppRouter {
         },
       ),
       GoRoute(
-        path: '/set-budget',
-        name: 'set-budget',
-        builder: (context, state) {
-          final extra = state.extra as Map?;
-          return SetBudgetScreen(
-            initialCategoryId: extra?['categoryId'] as String?,
-            selectedMonth: extra?['selectedMonth'] as DateTime?,
-          );
-        },
-      ),
-      GoRoute(
         path: transactionDetail,
         name: 'transaction-detail',
         builder: (context, state) {
           final transaction = state.extra as TransactionModel;
           return TransactionDetailScreen(initialTransaction: transaction);
         },
+      ),
+
+      // Budget limit editor (full-screen, outside the nav shell)
+      GoRoute(
+        path: setBudget,
+        name: 'set-budget',
+        builder: (context, state) {
+          final extra = state.extra as Map?;
+          return SetBudgetScreen(
+            initialCategoryId: extra?['categoryId'] as String?,
+          );
+        },
+      ),
+
+      // Debt ledger (Sổ nợ) + its entry screen (full-screen, outside the
+      // nav shell)
+      GoRoute(
+        path: debts,
+        name: 'debts',
+        builder: (context, state) => const DebtScreen(),
+      ),
+      GoRoute(
+        path: addDebt,
+        name: 'add-debt',
+        builder: (context, state) => const AddDebtScreen(),
       ),
     ],
 
@@ -211,7 +257,10 @@ class AppRouter {
     BuildContext context, {
     String type = 'expense',
   }) {
-    context.go(addTransaction, extra: {'type': type});
+    // push (not go): go() would replace the whole stack, leaving nothing
+    // below the form, so the system back button would exit the app instead
+    // of returning to the tab the user came from.
+    context.push(addTransaction, extra: {'type': type});
   }
 
   static void goToEditTransaction(
@@ -229,16 +278,15 @@ class AppRouter {
   }
 }
 
-/// Back-button policy for the tab shell: on any branch other than the home
-/// (Tổng quan) branch, the system back button returns to the home branch
-/// instead of popping the whole shell and leaving the app. On the home
-/// branch, back exits the app as usual.
-class HomeTabBackScope extends StatelessWidget {
-  final int currentIndex;
-  final int homeIndex;
-  final VoidCallback onReturnHome;
-  final Widget child;
-
+/// Back-button policy for the tab shell:
+/// - On any branch other than the home (Tổng quan) branch, the system back
+///   button returns to the home branch instead of popping the whole shell.
+/// - On the home branch the first back press shows a "press back again to
+///   exit" hint; only a second press within [kExitWindow] exits. An
+///   accidental double-back (e.g. right after closing the add-transaction
+///   form, or after being teleported home from another tab) must not close
+///   the app out of nowhere.
+class HomeTabBackScope extends StatefulWidget {
   const HomeTabBackScope({
     super.key,
     required this.currentIndex,
@@ -247,15 +295,66 @@ class HomeTabBackScope extends StatelessWidget {
     required this.child,
   });
 
+  final int currentIndex;
+  final int homeIndex;
+  final VoidCallback onReturnHome;
+  final Widget child;
+
+  @override
+  State<HomeTabBackScope> createState() => _HomeTabBackScopeState();
+}
+
+class _HomeTabBackScopeState extends State<HomeTabBackScope> {
+  static const Duration kExitWindow = Duration(seconds: 2);
+
+  bool _exitArmed = false;
+  Timer? _disarmTimer;
+
+  @override
+  void dispose() {
+    _disarmTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleBack(bool isHome) {
+    if (!isHome) {
+      widget.onReturnHome();
+      return;
+    }
+
+    if (_exitArmed) {
+      // Second press within the window — exit like the OS would at the root.
+      // (SystemNavigator.pop is Android-only; the app ships to Android.)
+      SystemNavigator.pop();
+      return;
+    }
+
+    setState(() => _exitArmed = true);
+    _disarmTimer?.cancel();
+    _disarmTimer = Timer(kExitWindow, () {
+      if (mounted) setState(() => _exitArmed = false);
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Nhấn Back lần nữa để thoát'),
+          duration: kExitWindow,
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isHome = currentIndex == homeIndex;
+    final isHome = widget.currentIndex == widget.homeIndex;
+    // canPop is always false: the shell is the stack root, so allowing a
+    // pop would close the app instantly. Back is handled manually instead.
     return PopScope(
-      canPop: isHome,
+      canPop: false,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && !isHome) onReturnHome();
+        if (!didPop) _handleBack(isHome);
       },
-      child: child,
+      child: widget.child,
     );
   }
 }
