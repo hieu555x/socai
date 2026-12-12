@@ -53,11 +53,11 @@ Helper functions for common operations:
 
 1. Go to https://app.supabase.com and create a new project
 2. Go to the **SQL Editor** in the left sidebar
-3. Copy and paste the contents of each migration file in order:
-   - `20240101000000_create_users_table.sql`
-   - `20240101000001_create_categories_table.sql`
-   - `20240101000002_create_transactions_table.sql`
-   - `20240101000003_create_budgets_table.sql`
+3. Copy and paste the contents of **each migration file in
+   `supabase/migrations/`, in filename order** (new ones are added as the
+   schema evolves — e.g. `20240101000008_transaction_date_timestamp.sql`
+   widens `transaction_date` from `DATE` to a full timestamp so the
+   recorded hour is kept)
 4. Click **Run** to execute each script
 
 ### Option 2: Using Supabase CLI (Recommended for developers)

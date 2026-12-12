@@ -63,8 +63,27 @@ dev_dependencies:
   mocktail: ^1.0.3
   build_runner: ^2.4.8
   json_serializable: ^6.7.1
+  flutter_launcher_icons: ^0.14.3
   integration_test:
     sdk: flutter
+
+# App icon generation from assets/icon/app_icon.png —
+# run with: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  image_path: "assets/icon/app_icon.png"
+  android: "ic_launcher"
+  # Adaptive icon: the full-bleed logo is the background layer (launchers
+  # mask it to circle/squircle, same look as iOS); the foreground layer is
+  # transparent. Legacy mipmaps stay for API < 26.
+  adaptive_icon_background: "assets/icon/app_icon.png"
+  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
+  ios: true
+  remove_alpha_ios: true
+  web:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+    background_color: "#FFFFFF"
+    theme_color: "#FFFFFF"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -85,6 +104,7 @@ flutter:
   # Add .env file
   assets:
     - .env
+    - assets/icon/app_icon.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

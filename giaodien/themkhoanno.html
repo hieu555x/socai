@@ -1,0 +1,411 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thêm khoản nợ — Sổ Chi Tiêu</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#0F6A65',
+        'warning': '#B45309',
+        'light-primary': '#983224',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B84A39',
+        'light-on-primary-container': '#FFEDEA',
+        'light-secondary': '#0F6A65',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#A1EEE7',
+        'light-on-secondary-container': '#176E69',
+        'light-tertiary': '#005F5E',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#007A79',
+        'light-on-tertiary-container': '#ABFFFD',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FBF9F6',
+        'light-on-background': '#1B1C1A',
+        'light-surface': '#FBF9F6',
+        'light-surface-dim': '#DBDAD7',
+        'light-surface-bright': '#FBF9F6',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F0',
+        'light-surface-container': '#EFEEEB',
+        'light-surface-container-high': '#EAE8E5',
+        'light-surface-container-highest': '#E4E2DF',
+        'light-on-surface': '#1B1C1A',
+        'light-surface-variant': '#FBDCD6',
+        'light-on-surface-variant': '#57423E',
+        'light-outline': '#8A716D',
+        'light-outline-variant': '#DEC0BB',
+        'light-inverse-surface': '#30312F',
+        'light-inverse-on-surface': '#F2F0ED',
+        'light-inverse-primary': '#FFB4A7',
+        'dark-primary': '#FFB4A7',
+        'dark-on-primary': '#640C04',
+        'dark-primary-container': '#B84A39',
+        'dark-on-primary-container': '#FFEDEA',
+        'dark-secondary': '#87D4CE',
+        'dark-on-secondary': '#003734',
+        'dark-secondary-container': '#00625D',
+        'dark-on-secondary-container': '#8EDBD5',
+        'dark-tertiary': '#7AD5D4',
+        'dark-on-tertiary': '#003736',
+        'dark-tertiary-container': '#007A79',
+        'dark-on-tertiary-container': '#ABFFFD',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#131412',
+        'dark-on-background': '#E4E2DF',
+        'dark-surface': '#131412',
+        'dark-surface-dim': '#131412',
+        'dark-surface-bright': '#393938',
+        'dark-surface-container-lowest': '#0E0E0D',
+        'dark-surface-container-low': '#1B1C1A',
+        'dark-surface-container': '#1F201E',
+        'dark-surface-container-high': '#2A2A28',
+        'dark-surface-container-highest': '#343533',
+        'dark-on-surface': '#E4E2DF',
+        'dark-surface-variant': '#57423E',
+        'dark-on-surface-variant': '#DEC0BB',
+        'dark-outline': '#A58B86',
+        'dark-outline-variant': '#57423E',
+        'dark-inverse-surface': '#E4E2DF',
+        'dark-inverse-on-surface': '#30312F',
+        'dark-inverse-primary': '#A43B2C',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Be Vietnam Pro"', 'sans-serif'],
+        'label': ['"Be Vietnam Pro"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['16px', { lineHeight: '22px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;family=Source+Code+Pro:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[884px] max-w-[390px] mx-auto bg-light-surface flex flex-col px-page-margin pt-gutter-lg pb-gutter-xl gap-gutter-lg" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Contextual Task Header -->
+    <header class="flex items-center justify-between gap-gutter-sm">
+      <a href="../ngan-sach-danh-muc/NganSachDanhMuc.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Quay lại Sổ nợ" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
+      </a>
+
+      <h1 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Thêm khoản nợ</h1>
+
+      <div class="w-10 h-10" aria-hidden="true"></div>
+    </header>
+
+    <form id="debt-entry-form" class="flex-1 flex flex-col justify-between gap-gutter-lg">
+      <div class="flex flex-col gap-gutter-md">
+
+        <!-- Compact 2-Tier Selector: Vay / Trả -> Sub-options -->
+        <section aria-label="Phân loại vay và trả" class="flex flex-col gap-gutter-xs">
+          <!-- Tier 1: Vay / Trả -->
+          <div class="grid grid-cols-2 gap-gutter-xs p-gutter-xs bg-light-surface-container-low border border-light-outline-variant rounded-full" role="tablist" aria-label="Nhóm chính">
+            <button id="group-vay" type="button" role="tab" aria-selected="true" class="group-tab py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-body text-label-md transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-md">Vay</span>
+            </button>
+            <button id="group-tra" type="button" role="tab" aria-selected="false" class="group-tab py-gutter-xs rounded-full text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-md transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-md">Trả</span>
+            </button>
+          </div>
+
+          <!-- Tier 2: Sub-options for Vay -->
+          <div id="sub-vay" class="grid grid-cols-2 gap-gutter-xs">
+            <button type="button" data-hint="Vay • Cho vay" data-flow="out" aria-pressed="true" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-variant border border-light-primary text-light-primary font-body text-label-md transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">call_made</span>
+              <span data-design-text-token="label-md">Cho vay</span>
+            </button>
+            <button type="button" data-hint="Vay • Đi vay" data-flow="in" aria-pressed="false" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">call_received</span>
+              <span data-design-text-token="label-md">Đi vay</span>
+            </button>
+          </div>
+
+          <!-- Tier 2: Sub-options for Trả -->
+          <div id="sub-tra" class="hidden grid grid-cols-2 gap-gutter-xs">
+            <button type="button" data-hint="Trả • Trả lại tôi" data-flow="in" aria-pressed="false" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">savings</span>
+              <span data-design-text-token="label-md">Trả lại tôi</span>
+            </button>
+            <button type="button" data-hint="Trả • Trả lại họ" data-flow="out" aria-pressed="false" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">payments</span>
+              <span data-design-text-token="label-md">Trả lại họ</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Amount Display Card -->
+        <!-- COMPONENT: card-outlined -->
+        <article data-component-id="card-outlined" data-component-type="card" data-component-variant="outlined" class="w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <label for="debt-amount-input" data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Số tiền</label>
+            <span id="debt-direction-hint" data-design-text-token="label-md" class="font-body text-label-md px-gutter-sm py-gutter-xs rounded-full bg-light-surface-variant text-light-primary">Vay • Cho vay</span>
+          </div>
+
+          <input id="debt-amount-input" type="text" inputmode="numeric" value="500.000 ₫" placeholder="0 ₫" aria-label="Số tiền khoản nợ" data-design-text-token="display-lg-mobile" class="w-full border-0 p-0 bg-transparent font-display text-display-lg-mobile text-light-primary tabular-nums focus:ring-0">
+
+          <!-- Quick Amount Chips -->
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <button type="button" data-quick-amount="100.000 ₫" class="quick-amount px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-body text-label-md hover:bg-light-surface-container transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-md" class="tabular-nums">100.000</span>
+            </button>
+            <button type="button" data-quick-amount="200.000 ₫" class="quick-amount px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-body text-label-md hover:bg-light-surface-container transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-md" class="tabular-nums">200.000</span>
+            </button>
+            <button type="button" data-quick-amount="500.000 ₫" class="quick-amount px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-body text-label-md hover:bg-light-surface-container transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-md" class="tabular-nums">500.000</span>
+            </button>
+            <button type="button" data-quick-amount="1.000.000 ₫" class="quick-amount px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-body text-label-md hover:bg-light-surface-container transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-md" class="tabular-nums">1.000.000</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Person / Counterparty Card -->
+        <section aria-label="Người liên quan" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-sm">
+          <label for="person-name" data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Người liên quan</label>
+          <div class="flex items-center gap-gutter-sm border border-light-outline-variant rounded bg-light-surface px-gutter-md py-gutter-sm focus-within:border-light-primary">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">person</span>
+            <input id="person-name" type="text" required value="Nguyễn Hoàng Nam" placeholder="Nhập tên người vay hoặc cho vay" class="w-full border-0 p-0 bg-transparent font-body text-body-md text-light-on-surface focus:ring-0">
+          </div>
+        </section>
+
+        <!-- Dates & Note Card -->
+        <section aria-label="Thời gian và ghi chú" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="grid grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="debt-date" data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Ngày ghi nợ</label>
+              <input id="debt-date" type="date" value="2026-12-12" class="w-full rounded border border-light-outline-variant bg-light-surface px-gutter-sm py-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums focus:border-light-primary focus:ring-0">
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="due-date" data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Ngày hẹn trả</label>
+              <input id="due-date" type="date" value="2026-12-20" class="w-full rounded border border-light-outline-variant bg-light-surface px-gutter-sm py-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums focus:border-light-primary focus:ring-0">
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="debt-note" data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Ghi chú</label>
+            <input id="debt-note" type="text" value="Ứng tiền ăn trưa &amp; cà phê nhóm" placeholder="Thêm lý do hoặc ghi chú..." class="w-full rounded border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-0">
+          </div>
+
+          <!-- Reminder Toggle -->
+          <div class="flex items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[20px] text-light-primary" aria-hidden="true">notifications_active</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">Nhắc khi đến hạn trả</span>
+            </div>
+            <button id="reminder-toggle" type="button" role="switch" aria-checked="true" aria-label="Bật nhắc nhở khi đến hạn" class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-light-primary transition-colors duration-state-change ease-state-change">
+              <span class="toggle-thumb inline-block h-4 w-4 translate-x-6 rounded-full bg-light-on-primary transition-transform duration-state-change ease-state-change"></span>
+            </button>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Primary Action -->
+      <div class="flex flex-col gap-gutter-sm">
+        <p id="save-toast" role="status" class="hidden text-center font-body text-body-sm text-light-secondary bg-light-surface-container-low border border-light-outline-variant rounded py-gutter-sm px-gutter-md">
+          Đã lưu khoản nợ vào Sổ nợ!
+        </p>
+        <button type="submit" class="w-full py-gutter-md px-gutter-lg rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-lg">Lưu khoản nợ</span>
+        </button>
+      </div>
+    </form>
+
+  </div>
+
+  <script>
+    (function () {
+      var amountInput = document.getElementById('debt-amount-input');
+      var hint = document.getElementById('debt-direction-hint');
+      var groupVay = document.getElementById('group-vay');
+      var groupTra = document.getElementById('group-tra');
+      var subVay = document.getElementById('sub-vay');
+      var subTra = document.getElementById('sub-tra');
+      var subBtns = document.querySelectorAll('.sub-type-btn');
+
+      function activateSubBtn(btn) {
+        var flow = btn.getAttribute('data-flow');
+        var hintText = btn.getAttribute('data-hint');
+
+        subBtns.forEach(function (b) {
+          var active = b === btn;
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          if (active) {
+            b.classList.remove('bg-light-surface-container-lowest', 'border-light-outline-variant', 'text-light-on-surface-variant', 'hover:bg-light-surface-container-low');
+            if (flow === 'in') {
+              b.classList.remove('border-light-primary', 'text-light-primary');
+              b.classList.add('bg-light-surface-container-low', 'border-light-secondary', 'text-light-secondary');
+            } else {
+              b.classList.remove('border-light-secondary', 'text-light-secondary');
+              b.classList.add('bg-light-surface-variant', 'border-light-primary', 'text-light-primary');
+            }
+          } else {
+            b.classList.remove('bg-light-surface-variant', 'bg-light-surface-container-low', 'border-light-primary', 'border-light-secondary', 'text-light-primary', 'text-light-secondary');
+            b.classList.add('bg-light-surface-container-lowest', 'border-light-outline-variant', 'text-light-on-surface-variant', 'hover:bg-light-surface-container-low');
+          }
+        });
+
+        hint.textContent = hintText;
+        if (flow === 'in') {
+          amountInput.classList.remove('text-light-primary');
+          amountInput.classList.add('text-light-secondary');
+          hint.classList.remove('bg-light-surface-variant', 'text-light-primary');
+          hint.classList.add('bg-light-surface-container-low', 'text-light-secondary');
+        } else {
+          amountInput.classList.remove('text-light-secondary');
+          amountInput.classList.add('text-light-primary');
+          hint.classList.remove('bg-light-surface-container-low', 'text-light-secondary');
+          hint.classList.add('bg-light-surface-variant', 'text-light-primary');
+        }
+      }
+
+      function setGroup(isVay) {
+        groupVay.setAttribute('aria-selected', isVay ? 'true' : 'false');
+        groupTra.setAttribute('aria-selected', isVay ? 'false' : 'true');
+        if (isVay) {
+          groupVay.classList.add('bg-light-primary', 'text-light-on-primary');
+          groupVay.classList.remove('text-light-on-surface-variant', 'hover:bg-light-surface-container');
+          groupTra.classList.remove('bg-light-primary', 'text-light-on-primary');
+          groupTra.classList.add('text-light-on-surface-variant', 'hover:bg-light-surface-container');
+          subVay.classList.remove('hidden');
+          subTra.classList.add('hidden');
+          activateSubBtn(subVay.querySelector('.sub-type-btn'));
+        } else {
+          groupTra.classList.add('bg-light-primary', 'text-light-on-primary');
+          groupTra.classList.remove('text-light-on-surface-variant', 'hover:bg-light-surface-container');
+          groupVay.classList.remove('bg-light-primary', 'text-light-on-primary');
+          groupVay.classList.add('text-light-on-surface-variant', 'hover:bg-light-surface-container');
+          subTra.classList.remove('hidden');
+          subVay.classList.add('hidden');
+          activateSubBtn(subTra.querySelector('.sub-type-btn'));
+        }
+      }
+
+      groupVay.addEventListener('click', function () { setGroup(true); });
+      groupTra.addEventListener('click', function () { setGroup(false); });
+      subBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () { activateSubBtn(btn); });
+      });
+
+      var quickAmounts = document.querySelectorAll('.quick-amount');
+      quickAmounts.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          amountInput.value = btn.getAttribute('data-quick-amount');
+          quickAmounts.forEach(function (b) {
+            b.classList.remove('bg-light-surface-variant');
+            b.classList.add('bg-light-surface-container-low');
+          });
+          btn.classList.remove('bg-light-surface-container-low');
+          btn.classList.add('bg-light-surface-variant');
+        });
+      });
+
+      var toggle = document.getElementById('reminder-toggle');
+      var thumb = toggle.querySelector('.toggle-thumb');
+      toggle.addEventListener('click', function () {
+        var on = toggle.getAttribute('aria-checked') === 'true';
+        var next = !on;
+        toggle.setAttribute('aria-checked', next ? 'true' : 'false');
+        if (next) {
+          toggle.classList.remove('bg-light-surface-container-high');
+          toggle.classList.add('bg-light-primary');
+          thumb.classList.remove('translate-x-1', 'bg-light-on-surface-variant');
+          thumb.classList.add('translate-x-6', 'bg-light-on-primary');
+        } else {
+          toggle.classList.remove('bg-light-primary');
+          toggle.classList.add('bg-light-surface-container-high');
+          thumb.classList.remove('translate-x-6', 'bg-light-on-primary');
+          thumb.classList.add('translate-x-1', 'bg-light-on-surface-variant');
+        }
+      });
+
+      var form = document.getElementById('debt-entry-form');
+      var toast = document.getElementById('save-toast');
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        toast.classList.remove('hidden');
+      });
+    })();
+  </script>
+
+
+</body></html>
