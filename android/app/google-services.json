@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "528929068344",
+    "project_id": "socai-7bdc8",
+    "storage_bucket": "socai-7bdc8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:528929068344:android:921783f8ab7f03e8181dcd",
+        "android_client_info": {
+          "package_name": "com.example.socai"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD0ZSA7QzIBKE4SBHdHdcMtG87LSz0gn5I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

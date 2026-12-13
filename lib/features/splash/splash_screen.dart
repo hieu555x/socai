@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/blocs/transaction/transaction_bloc.dart';
+import '../../core/config/app_config.dart';
 import '../../core/theme/app_theme.dart';
 
 /// Branded launch screen ("Màn hình chờ"), built from giaodien/loader.html.
@@ -196,7 +197,7 @@ class _SplashScreenState extends State<SplashScreen>
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Text('Sổ Chi Tiêu', style: textTheme.titleMedium),
+                          Text(AppConfig.appName, style: textTheme.titleMedium),
                         ],
                       ),
                     ),
@@ -221,7 +222,7 @@ class _SplashScreenState extends State<SplashScreen>
                         ),
                         const SizedBox(height: 16),
                         Text(
-                          'Sổ Chi Tiêu',
+                          AppConfig.appName,
                           style: textTheme.headlineLarge,
                           textAlign: TextAlign.center,
                         ),

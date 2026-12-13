@@ -63,21 +63,69 @@ void main() {
     expect(find.text('Ghi chú'), findsOneWidget);
     expect(find.text('Nhắc khi đến hạn trả'), findsOneWidget);
 
-    // The group tabs and all four entries stay on screen — the tabs are a
-    // shortcut, not a filter that hides the other entries.
-    expect(find.text('Vay'), findsOneWidget);
-    expect(find.text('Trả'), findsOneWidget);
-    expect(find.text('Cho vay'), findsOneWidget);
-    expect(find.text('Đi vay'), findsOneWidget);
-    expect(find.text('Trả lại tôi'), findsOneWidget);
-    expect(find.text('Trả lại họ'), findsOneWidget);
+    // All four entries stay visible in one grouped selector.
+    final kindGroup = find.byKey(const Key('add-debt-kind-group'));
+    expect(kindGroup, findsOneWidget);
+    for (final label in [
+      'Tôi cho vay',
+      'Tôi đi vay',
+      'Họ trả lại tôi',
+      'Tôi trả lại họ',
+    ]) {
+      expect(
+        find.descendant(of: kindGroup, matching: find.text(label)),
+        findsOneWidget,
+        reason: label,
+      );
+    }
 
     // Cho vay is the default mode.
-    expect(find.text('Vay • Cho vay'), findsOneWidget);
+    expect(find.text('Tiền đi từ tôi'), findsOneWidget);
+    expect(find.text('Nhập tên người vay'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the group tab selects the first entry of that group', (
+  testWidgets(
+    'the amount direction hint sits at the top right of the amount card',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(wrap(const AddDebtScreen()));
+      await tester.pump();
+
+      final cardRect = tester.getRect(
+        find.byKey(const Key('add-debt-amount-card')),
+      );
+      final amountRect = tester.getRect(
+        find.byKey(const Key('add-debt-amount')),
+      );
+      final hintRect = tester.getRect(
+        find.byKey(const Key('add-debt-amount-hint')),
+      );
+
+      // The hint shares the card's top row and sits only 8 px from the
+      // right border instead of inheriting the card's 16 px content padding.
+      expect(hintRect.bottom, lessThan(amountRect.top));
+      expect(hintRect.right, closeTo(cardRect.right - 8, 0.5));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('the selector has no separate Vay or Trả row', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(640, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(wrap(const AddDebtScreen()));
+    await tester.pump();
+
+    expect(find.text('Vay'), findsNothing);
+    expect(find.text('Trả'), findsNothing);
+    expect(find.byKey(const Key('add-debt-kind-group')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('picking a repayment entry updates the form direction', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(640, 1600));
@@ -86,53 +134,16 @@ void main() {
     await tester.pumpWidget(wrap(const AddDebtScreen()));
     await tester.pump();
 
-    await tester.tap(find.text('Trả'));
+    await tester.tap(find.text('Tôi trả lại họ'));
     await tester.pump();
 
-    // The Trả entries stay visible and the first one becomes active.
-    expect(find.text('Trả lại tôi'), findsOneWidget);
-    expect(find.text('Trả lại họ'), findsOneWidget);
-    expect(find.text('Cho vay'), findsOneWidget);
-    expect(find.text('Đi vay'), findsOneWidget);
-    expect(find.text('Trả • Trả lại tôi'), findsOneWidget);
+    expect(find.text('Tiền đi từ tôi'), findsOneWidget);
     expect(find.text('Lưu khoản đã trả'), findsOneWidget);
 
-    await tester.tap(find.text('Vay'));
+    await tester.tap(find.text('Tôi đi vay'));
     await tester.pump();
-
-    expect(find.text('Vay • Cho vay'), findsOneWidget);
-    expect(find.text('Lưu khoản nợ'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('picking an entry moves the group tab with it', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(640, 1600));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    await tester.pumpWidget(wrap(const AddDebtScreen()));
-    await tester.pump();
-
-    await tester.tap(find.text('Trả lại họ'));
-    await tester.pump();
-
-    expect(find.text('Trả • Trả lại họ'), findsOneWidget);
-    expect(find.text('Lưu khoản đã trả'), findsOneWidget);
-
-    // The Trả tab is the active one now.
-    final activeTab = tester.widget<AnimatedContainer>(
-      find
-          .ancestor(
-            of: find.text('Trả'),
-            matching: find.byType(AnimatedContainer),
-          )
-          .first,
-    );
-    final decoration = activeTab.decoration as BoxDecoration;
-    expect(decoration.color, isNotNull);
-
-    await tester.tap(find.text('Đi vay'));
-    await tester.pump();
-    expect(find.text('Vay • Đi vay'), findsOneWidget);
+    expect(find.text('Tiền đến từ họ'), findsOneWidget);
+    expect(find.text('Nhập tên người cho vay'), findsOneWidget);
     expect(find.text('Lưu khoản nợ'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -146,24 +157,22 @@ void main() {
       await tester.pumpWidget(wrap(const AddDebtScreen()));
       await tester.pump();
 
-      await tester.tap(find.text('Đi vay'));
+      await tester.tap(find.text('Tôi đi vay'));
       await tester.pump();
-      expect(find.text('Vay • Đi vay'), findsOneWidget);
-      expect(find.text('Vay • Cho vay'), findsNothing);
+      expect(find.text('Tiền đến từ họ'), findsOneWidget);
+      expect(find.text('Tiền đi từ tôi'), findsNothing);
       expect(find.text('Lưu khoản nợ'), findsOneWidget);
 
       // A repayment entry switches the save label and the hint.
-      await tester.tap(find.text('Trả'));
+      await tester.tap(find.text('Tôi trả lại họ'));
       await tester.pump();
-      await tester.tap(find.text('Trả lại họ'));
-      await tester.pump();
-      expect(find.text('Trả • Trả lại họ'), findsOneWidget);
+      expect(find.text('Tiền đi từ tôi'), findsOneWidget);
       expect(find.text('Lưu khoản đã trả'), findsOneWidget);
       expect(find.text('Lưu khoản nợ'), findsNothing);
 
-      await tester.tap(find.text('Trả lại tôi'));
+      await tester.tap(find.text('Họ trả lại tôi'));
       await tester.pump();
-      expect(find.text('Trả • Trả lại tôi'), findsOneWidget);
+      expect(find.text('Tiền đến từ họ'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -192,16 +201,14 @@ void main() {
     final selected = DesignTokens.fallback.surfaceVariant;
     final unselected = DesignTokens.fallback.surfaceLowest;
 
-    expect(backgroundOf('Cho vay'), selected);
-    expect(backgroundOf('Đi vay'), unselected);
+    expect(backgroundOf('Tôi cho vay'), selected);
+    expect(backgroundOf('Tôi đi vay'), unselected);
 
-    await tester.tap(find.text('Trả'));
-    await tester.pump();
-    await tester.tap(find.text('Trả lại họ'));
+    await tester.tap(find.text('Tôi trả lại họ'));
     await tester.pump();
 
-    expect(backgroundOf('Trả lại họ'), selected);
-    expect(backgroundOf('Trả lại tôi'), unselected);
+    expect(backgroundOf('Tôi trả lại họ'), selected);
+    expect(backgroundOf('Họ trả lại tôi'), unselected);
   });
 
   testWidgets('every tag fits on a narrow phone without overflow', (
@@ -214,14 +221,19 @@ void main() {
     await tester.pump();
 
     // All four tags are on screen at once, even on the smallest phone.
-    expect(find.text('Cho vay'), findsOneWidget);
-    expect(find.text('Đi vay'), findsOneWidget);
-    expect(find.text('Trả lại tôi'), findsOneWidget);
-    expect(find.text('Trả lại họ'), findsOneWidget);
+    expect(find.text('Tôi cho vay'), findsOneWidget);
+    expect(find.text('Tôi đi vay'), findsOneWidget);
+    expect(find.text('Họ trả lại tôi'), findsOneWidget);
+    expect(find.text('Tôi trả lại họ'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     // Every pill still leaves room for its label.
-    for (final label in ['Cho vay', 'Đi vay', 'Trả lại tôi', 'Trả lại họ']) {
+    for (final label in [
+      'Tôi cho vay',
+      'Tôi đi vay',
+      'Họ trả lại tôi',
+      'Tôi trả lại họ',
+    ]) {
       final pill = tester.getSize(
         find
             .ancestor(
@@ -234,7 +246,7 @@ void main() {
     }
   });
 
-  testWidgets('the Vay / Trả section stays compact and keeps every label '
+  testWidgets('the kind selector stays compact and keeps every label '
       'readable', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -242,29 +254,39 @@ void main() {
     await tester.pumpWidget(wrap(const AddDebtScreen()));
     await tester.pump();
 
-    // The section (group tabs + two rows of entry pills) must not eat the
+    // The grouped selector (two rows of entry pills) must not eat the
     // screen.
-    final vayTop = tester.getRect(find.text('Vay')).top;
+    final selectorTop = tester
+        .getRect(find.byKey(const Key('add-debt-kind-group')))
+        .top;
     final amountTop = tester.getRect(find.text('Số tiền')).top;
-    // Budget: the tab + 2 rows layout sits around 130px.
-    expect(amountTop - vayTop, lessThan(165));
+    expect(amountTop - selectorTop, lessThan(140));
 
-    // Each pair shares one row.
-    expect(
-      tester.getRect(find.text('Cho vay')).top,
-      tester.getRect(find.text('Đi vay')).top,
-    );
-    expect(
-      tester.getRect(find.text('Trả lại tôi')).top,
-      tester.getRect(find.text('Trả lại họ')).top,
-    );
+    // Each pair shares one row. Compare the pills rather than the text
+    // baselines because a longer label may wrap to two lines.
+    double pillTop(String label) => tester
+        .getRect(
+          find
+              .ancestor(
+                of: find.text(label),
+                matching: find.byType(AnimatedContainer),
+              )
+              .first,
+        )
+        .top;
+    expect(pillTop('Tôi cho vay'), closeTo(pillTop('Tôi đi vay'), 1));
+    expect(pillTop('Họ trả lại tôi'), closeTo(pillTop('Tôi trả lại họ'), 1));
 
     // Nothing overflows the screen.
     expect(tester.takeException(), isNull);
 
-    // No label is cut with an ellipsis — the short ones can be checked
-    // directly.
-    for (final label in ['Cho vay', 'Đi vay']) {
+    // No label is cut with an ellipsis; longer labels may use two lines.
+    for (final label in [
+      'Tôi cho vay',
+      'Tôi đi vay',
+      'Họ trả lại tôi',
+      'Tôi trả lại họ',
+    ]) {
       final paragraph = tester.renderObject<RenderParagraph>(
         find.text(label).first,
       );
@@ -275,7 +297,12 @@ void main() {
     // every glyph as a full-width square), so the pill's width is checked
     // instead: 44px of chrome (2×12 padding + 16 icon + 4 gap) must leave
     // room for the label — "Trả lại tôi" needs ~65px in Be Vietnam Pro.
-    for (final label in ['Cho vay', 'Đi vay', 'Trả lại tôi', 'Trả lại họ']) {
+    for (final label in [
+      'Tôi cho vay',
+      'Tôi đi vay',
+      'Họ trả lại tôi',
+      'Tôi trả lại họ',
+    ]) {
       final pill = tester.getSize(
         find
             .ancestor(
@@ -306,9 +333,7 @@ void main() {
     expect(saveButton.onPressed, isNull);
 
     final personField = find.byWidgetPredicate(
-      (w) =>
-          w is TextField &&
-          w.decoration?.hintText == 'Nhập tên người vay hoặc cho vay',
+      (w) => w is TextField && w.decoration?.hintText == 'Nhập tên người vay',
     );
     await tester.enterText(personField, 'Nam');
     await tester.pump();

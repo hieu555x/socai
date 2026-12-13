@@ -74,7 +74,7 @@ void main() {
       ),
     );
     registerFallbackValue(const UpdateTransactions(transactions: []));
-    registerFallbackValue(const DeleteTransactions(transactions: []));
+    registerFallbackValue(const DeleteTransaction(id: null));
   });
 
   setUp(() {
@@ -338,7 +338,57 @@ void main() {
     // 1.000.000 − 300.000 = 700.000 still owed (summary, overview, card).
     expect(find.text('Còn nợ tôi'), findsOneWidget);
     expect(find.textContaining('700.000'), findsNWidgets(3));
-    expect(find.text('Đã trả 300.000 ₫'), findsNWidgets(2));
+    // The people overview names the repayment direction instead of showing
+    // an ambiguous combined "Đã trả" total.
+    expect(find.text('Họ đã trả tôi: 300.000 ₫'), findsOneWidget);
+    expect(find.text('Đã trả 300.000 ₫'), findsOneWidget);
+  });
+
+  testWidgets('people overview shows repayment totals by direction', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(640, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final returned = _category('c2', kDebtReturnedCategoryName, 'income');
+    final borrowed = _category('c3', kDebtBorrowedCategoryName, 'income');
+    final repaid = _category('c4', kDebtRepaidCategoryName, 'expense');
+    when(() => bloc.state).thenReturn(
+      TransactionLoaded(
+        transactions: [
+          _tx(
+            type: 'expense',
+            amount: 1000000,
+            description: 'Nam',
+            category: lend,
+          ),
+          _tx(
+            type: 'income',
+            amount: 300000,
+            description: 'Nam',
+            category: returned,
+          ),
+          _tx(
+            type: 'income',
+            amount: 900000,
+            description: 'Vy',
+            category: borrowed,
+          ),
+          _tx(
+            type: 'expense',
+            amount: 400000,
+            description: 'Vy',
+            category: repaid,
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(wrap(const DebtScreen()));
+    await tester.pump();
+
+    expect(find.text('Họ đã trả tôi: 300.000 ₫'), findsOneWidget);
+    expect(find.text('Tôi đã trả họ: 400.000 ₫'), findsOneWidget);
   });
 
   group('repayment popup', () {
@@ -410,21 +460,31 @@ void main() {
     });
   });
 
-  group('edit dialog', () {
-    testWidgets('opens prefilled and dispatches nothing when unchanged', (
+  group('debt transaction list', () {
+    testWidgets('lists every debt transaction behind the person card', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(640, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
+      final returned = _category('c2', kDebtReturnedCategoryName, 'income');
       when(() => bloc.state).thenReturn(
         TransactionLoaded(
           transactions: [
             _tx(
               type: 'expense',
-              amount: 850000,
+              amount: 100000,
               description: 'Nam',
               category: lend,
+              date: DateTime(2026, 12, 5, 10, 30),
+            ),
+            _tx(
+              type: 'income',
+              amount: 30000,
+              description: 'Nam',
+              category: returned,
+              notes: 'Trả phần đầu',
+              date: DateTime(2026, 12, 6, 10, 30),
             ),
           ],
         ),
@@ -436,49 +496,43 @@ void main() {
       await tester.tap(find.byKey(const Key('debt-card-person-Nam')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Chỉnh sửa khoản nợ'), findsOneWidget);
-      final personField = tester.widget<TextField>(
-        find.byKey(const Key('debt-edit-person')),
-      );
-      expect(personField.controller!.text, 'Nam');
-      final amountField = tester.widget<TextField>(
-        find.byKey(const Key('debt-edit-amount')),
-      );
-      expect(amountField.enabled, isTrue);
-      expect(amountField.controller!.text, '850.000');
-      final noteField = tester.widget<TextField>(
-        find.byKey(const Key('debt-edit-note')),
-      );
-      expect(noteField.enabled, isTrue);
-      expect(noteField.controller!.text, '');
-      // Direction is displayed, not editable; the reminder switch is a
-      // design-only placeholder until notifications ship.
-      expect(find.text('Bạn đưa tiền'), findsOneWidget);
-      final reminder = tester.widget<Switch>(find.byType(Switch));
-      expect(reminder.onChanged, isNull);
+      expect(find.text('Khoản nợ của Nam'), findsOneWidget);
+      expect(find.text('2 khoản'), findsOneWidget);
+      expect(find.text('Tôi cho vay'), findsOneWidget);
+      expect(find.text('Họ trả lại tôi'), findsOneWidget);
+      expect(find.text('-100.000 ₫'), findsOneWidget);
+      expect(find.text('+30.000 ₫'), findsOneWidget);
+      expect(find.text('Trả phần đầu'), findsOneWidget);
+      expect(find.text('Sửa'), findsNWidgets(2));
+      expect(find.text('Xóa'), findsNWidgets(2));
 
-      await tester.tap(find.text('Cập nhật'));
-      await tester.pumpAndSettle();
-
-      // Nothing changed → no event, dialog closed.
-      verifyNever(() => bloc.add(any()));
-      expect(find.text('Chỉnh sửa khoản nợ'), findsNothing);
+      // Deleting the whole group is no longer exposed from the list.
+      expect(find.byTooltip('Xóa khoản nợ'), findsNothing);
+      expect(find.textContaining('Toàn bộ'), findsNothing);
     });
 
-    testWidgets('saving a change closes the dialog and flags the update', (
-      tester,
-    ) async {
+    testWidgets('edits one row with that row amount and note', (tester) async {
       await tester.binding.setSurfaceSize(const Size(640, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
+      final returned = _category('c2', kDebtReturnedCategoryName, 'income');
       when(() => bloc.state).thenReturn(
         TransactionLoaded(
           transactions: [
             _tx(
               type: 'expense',
-              amount: 850000,
+              amount: 100000,
               description: 'Nam',
               category: lend,
+              date: DateTime(2026, 12, 5, 10, 30),
+            ),
+            _tx(
+              type: 'income',
+              amount: 30000,
+              description: 'Nam',
+              category: returned,
+              notes: 'Trả phần đầu',
+              date: DateTime(2026, 12, 6, 10, 30),
             ),
           ],
         ),
@@ -489,284 +543,207 @@ void main() {
 
       await tester.tap(find.byKey(const Key('debt-card-person-Nam')));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Sửa').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sửa khoản nợ'), findsOneWidget);
+      final amountField = tester.widget<TextField>(
+        find.byKey(const Key('debt-transaction-edit-amount')),
+      );
+      expect(amountField.controller!.text, '30.000');
+      final noteField = tester.widget<TextField>(
+        find.byKey(const Key('debt-transaction-edit-note')),
+      );
+      expect(noteField.controller!.text, 'Trả phần đầu');
 
       await tester.enterText(
-        find.byKey(const Key('debt-edit-person')),
-        'Nam Đặng',
+        find.byKey(const Key('debt-transaction-edit-amount')),
+        '35.000',
       );
-      await tester.tap(find.text('Cập nhật'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Lưu'));
       await tester.pumpAndSettle();
 
-      // The event mapping is covered by the debtEditEventFor unit tests;
-      // without a session nothing is dispatched.
-      expect(find.text('Chỉnh sửa khoản nợ'), findsNothing);
+      // The list closes after the action. Without a session the action is
+      // guarded and nothing is dispatched.
+      expect(find.text('Khoản nợ của Nam'), findsNothing);
+      expect(find.textContaining('đăng nhập'), findsOneWidget);
       verifyNever(() => bloc.add(any()));
     });
 
-    testWidgets(
-      'aggregated entries lock amount/date and rename every transaction',
-      (tester) async {
-        await tester.binding.setSurfaceSize(const Size(640, 1600));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
+    testWidgets('deletes one row after a single-row confirmation', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(640, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        final returned = _category('c2', kDebtReturnedCategoryName, 'income');
-        when(() => bloc.state).thenReturn(
-          TransactionLoaded(
-            transactions: [
-              _tx(
-                type: 'expense',
-                amount: 100000,
-                description: 'Nam',
-                category: lend,
-              ),
-              _tx(
-                type: 'income',
-                amount: 30000,
-                description: 'Nam',
-                category: returned,
-              ),
-            ],
-          ),
-        );
+      final returned = _category('c2', kDebtReturnedCategoryName, 'income');
+      when(() => bloc.state).thenReturn(
+        TransactionLoaded(
+          transactions: [
+            _tx(
+              type: 'expense',
+              amount: 100000,
+              description: 'Nam',
+              category: lend,
+              date: DateTime(2026, 12, 5, 10, 30),
+            ),
+            _tx(
+              type: 'income',
+              amount: 30000,
+              description: 'Nam',
+              category: returned,
+              date: DateTime(2026, 12, 6, 10, 30),
+            ),
+          ],
+        ),
+      );
 
-        await tester.pumpWidget(wrap(const DebtScreen()));
-        await tester.pump();
+      await tester.pumpWidget(wrap(const DebtScreen()));
+      await tester.pump();
 
-        await tester.tap(find.byKey(const Key('debt-card-person-Nam')));
-        await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('debt-card-person-Nam')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xóa').first);
+      await tester.pumpAndSettle();
 
-        final amountField = tester.widget<TextField>(
-          find.byKey(const Key('debt-edit-amount')),
-        );
-        expect(amountField.enabled, isFalse);
-        final noteField = tester.widget<TextField>(
-          find.byKey(const Key('debt-edit-note')),
-        );
-        expect(noteField.enabled, isFalse);
-        expect(find.textContaining('chỉ đổi được tên người'), findsOneWidget);
+      expect(find.text('Xóa khoản nợ này?'), findsOneWidget);
+      expect(
+        find.textContaining('Họ trả lại tôi • 30.000 ₫ với Nam'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Toàn bộ'), findsNothing);
 
-        // The person field stays editable and saves.
-        await tester.enterText(
-          find.byKey(const Key('debt-edit-person')),
-          'Nam mới',
-        );
-        await tester.tap(find.text('Cập nhật'));
-        await tester.pumpAndSettle();
+      // Cancelling keeps the list and every row intact.
+      await tester.tap(find.text('Giữ lại'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khoản nợ của Nam'), findsOneWidget);
+      expect(find.text('Sửa'), findsNWidgets(2));
 
-        expect(find.text('Chỉnh sửa khoản nợ'), findsNothing);
-        verifyNever(() => bloc.add(any()));
-      },
-    );
+      await tester.tap(find.text('Xóa').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xóa khoản nợ'));
+      await tester.pumpAndSettle();
 
-    testWidgets(
-      'delete confirm popup stacks over the dialog and closes with a request',
-      (tester) async {
-        await tester.binding.setSurfaceSize(const Size(640, 1600));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
+      expect(find.text('Khoản nợ của Nam'), findsNothing);
+      expect(find.textContaining('đăng nhập'), findsOneWidget);
+      verifyNever(() => bloc.add(any()));
+    });
 
-        when(() => bloc.state).thenReturn(
-          TransactionLoaded(
-            transactions: [
-              _tx(
-                type: 'expense',
-                amount: 850000,
-                description: 'Nam',
-                category: lend,
-              ),
-            ],
-          ),
-        );
+    testWidgets('renames the person as a separate group action', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(640, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        await tester.pumpWidget(wrap(const DebtScreen()));
-        await tester.pump();
+      when(() => bloc.state).thenReturn(
+        TransactionLoaded(
+          transactions: [
+            _tx(
+              type: 'expense',
+              amount: 100000,
+              description: 'Nam',
+              category: lend,
+            ),
+          ],
+        ),
+      );
 
-        await tester.tap(find.byKey(const Key('debt-card-person-Nam')));
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(wrap(const DebtScreen()));
+      await tester.pump();
 
-        // The confirm popup is hidden until the trash button is tapped.
-        expect(find.text('Giữ lại'), findsNothing);
-        await tester.tap(find.byTooltip('Xóa khoản nợ'));
-        await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('debt-card-person-Nam')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Đổi tên'));
+      await tester.pumpAndSettle();
 
-        // Two popups are stacked: the edit dialog stays open underneath.
-        expect(find.text('Chỉnh sửa khoản nợ'), findsOneWidget);
-        expect(find.textContaining('sẽ bị xóa vĩnh viễn'), findsOneWidget);
-        expect(find.textContaining('giao dịch của khoản này'), findsNothing);
+      final personField = tester.widget<TextField>(
+        find.byKey(const Key('debt-rename-person')),
+      );
+      expect(personField.controller!.text, 'Nam');
+      await tester.enterText(
+        find.byKey(const Key('debt-rename-person')),
+        'Nam mới',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Đổi tên'));
+      await tester.pumpAndSettle();
 
-        // Giữ lại closes only the confirm popup — editing continues.
-        await tester.tap(find.text('Giữ lại'));
-        await tester.pumpAndSettle();
-        expect(find.text('Giữ lại'), findsNothing);
-        expect(find.text('Chỉnh sửa khoản nợ'), findsOneWidget);
-
-        // Confirming closes both popups; without a session only the login
-        // snackbar shows and nothing is dispatched.
-        await tester.tap(find.byTooltip('Xóa khoản nợ'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Xác nhận xóa'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('Chỉnh sửa khoản nợ'), findsNothing);
-        expect(find.textContaining('đăng nhập'), findsOneWidget);
-        verifyNever(() => bloc.add(any()));
-      },
-    );
-
-    testWidgets(
-      'delete popup lists the transaction count on aggregated cards',
-      (tester) async {
-        await tester.binding.setSurfaceSize(const Size(640, 1600));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
-
-        final returned = _category('c2', kDebtReturnedCategoryName, 'income');
-        when(() => bloc.state).thenReturn(
-          TransactionLoaded(
-            transactions: [
-              _tx(
-                type: 'expense',
-                amount: 100000,
-                description: 'Nam',
-                category: lend,
-              ),
-              _tx(
-                type: 'income',
-                amount: 30000,
-                description: 'Nam',
-                category: returned,
-              ),
-            ],
-          ),
-        );
-
-        await tester.pumpWidget(wrap(const DebtScreen()));
-        await tester.pump();
-
-        await tester.tap(find.byKey(const Key('debt-card-person-Nam')));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.byTooltip('Xóa khoản nợ'));
-        await tester.pumpAndSettle();
-
-        expect(find.textContaining('Toàn bộ 2 giao dịch'), findsOneWidget);
-
-        await tester.tap(find.text('Giữ lại'));
-        await tester.pumpAndSettle();
-        expect(find.text('Chỉnh sửa khoản nợ'), findsOneWidget);
-      },
-    );
+      expect(find.text('Khoản nợ của Nam'), findsNothing);
+      expect(find.textContaining('đăng nhập'), findsOneWidget);
+      verifyNever(() => bloc.add(any()));
+    });
   });
-
   group('debtEditEventFor', () {
-    final single = [
-      _tx(type: 'expense', amount: 850000, description: 'Nam', category: lend),
-    ];
-    final singleEntry = computeDebts(single).single;
+    final transaction = _tx(
+      type: 'expense',
+      amount: 850000,
+      description: 'Nam',
+      category: lend,
+      notes: 'Tiền mượn',
+    );
 
-    test('single transaction builds UpdateTransaction with new values', () {
+    test('row update builds UpdateTransaction with new values', () {
       final date = DateTime(2026, 12, 1, 9, 30);
       final event = debtEditEventFor(
-        singleEntry,
-        single,
-        DebtEditUpdate(person: 'Nam Đặng', amount: 900000, date: date),
+        DebtEditUpdate(
+          transaction: transaction,
+          amount: 900000,
+          date: date,
+          note: 'Ăn trưa tuần trước',
+        ),
+        [transaction],
       );
 
       expect(event, isA<UpdateTransaction>());
       final update = event! as UpdateTransaction;
       expect(update.transaction.id, 't-Nam-850000.0');
-      expect(update.transaction.description, 'Nam Đặng');
+      expect(update.transaction.description, 'Nam');
       expect(update.transaction.amount, 900000);
       expect(update.transaction.transactionDate, date);
+      expect(update.transaction.notes, 'Ăn trưa tuần trước');
       // Kind-defining fields stay untouched.
       expect(update.transaction.type, 'expense');
       expect(update.transaction.categoryId, 'c1');
     });
 
-    test('single transaction returns null when nothing changed', () {
+    test('row update returns null when nothing changed', () {
       final event = debtEditEventFor(
-        singleEntry,
-        single,
         DebtEditUpdate(
-          person: 'Nam',
-          amount: 850000,
-          date: single.single.transactionDate,
+          transaction: transaction,
+          amount: transaction.amount,
+          date: transaction.transactionDate,
+          note: transaction.notes!,
         ),
+        [transaction],
       );
       expect(event, isNull);
     });
 
-    test('single transaction carries a new note through the update', () {
+    test('row update clears the note with an empty value', () {
       final event = debtEditEventFor(
-        singleEntry,
-        single,
         DebtEditUpdate(
-          person: 'Nam',
-          amount: 850000,
-          date: single.single.transactionDate,
-          note: 'Ăn trưa tuần trước',
-        ),
-      );
-
-      expect(event, isA<UpdateTransaction>());
-      final update = event! as UpdateTransaction;
-      expect(update.transaction.notes, 'Ăn trưa tuần trước');
-      // Everything else stays untouched.
-      expect(update.transaction.description, 'Nam');
-      expect(update.transaction.amount, 850000);
-    });
-
-    test('single transaction clears the note with an empty value', () {
-      final noted = [
-        _tx(
-          type: 'expense',
-          amount: 850000,
-          description: 'Nam',
-          category: lend,
-          notes: 'Ăn trưa tuần trước',
-        ),
-      ];
-      final notedEntry = computeDebts(noted).single;
-
-      final event = debtEditEventFor(
-        notedEntry,
-        noted,
-        DebtEditUpdate(
-          person: 'Nam',
-          amount: 850000,
-          date: noted.single.transactionDate,
+          transaction: transaction,
+          amount: transaction.amount,
+          date: transaction.transactionDate,
           note: '',
         ),
+        [transaction],
       );
 
       expect(event, isA<UpdateTransaction>());
       expect((event! as UpdateTransaction).transaction.notes, isNull);
     });
 
-    test('unchanged note alone keeps the event null', () {
-      final noted = [
-        _tx(
-          type: 'expense',
-          amount: 850000,
-          description: 'Nam',
-          category: lend,
-          notes: 'Ăn trưa tuần trước',
-        ),
-      ];
-      final notedEntry = computeDebts(noted).single;
-
+    test('row delete builds DeleteTransaction for that row only', () {
       final event = debtEditEventFor(
-        notedEntry,
-        noted,
-        DebtEditUpdate(
-          person: 'Nam',
-          amount: 850000,
-          date: noted.single.transactionDate,
-          note: 'Ăn trưa tuần trước',
-        ),
+        DebtTransactionDelete(transaction: transaction),
+        [transaction],
       );
-      expect(event, isNull);
+
+      expect(event, isA<DeleteTransaction>());
+      expect((event! as DeleteTransaction).id, 't-Nam-850000.0');
     });
 
-    test('aggregated card renames every transaction in one bulk event', () {
+    test('person rename updates every transaction in one bulk event', () {
       final returned = _category('c2', kDebtReturnedCategoryName, 'income');
       final personTransactions = [
         _tx(
@@ -782,12 +759,10 @@ void main() {
           category: returned,
         ),
       ];
-      final entry = computeDebts(personTransactions).single;
 
       final event = debtEditEventFor(
-        entry,
+        const DebtPersonRename(person: 'Nam mới'),
         personTransactions,
-        const DebtEditUpdate(person: 'Nam mới'),
       );
 
       expect(event, isA<UpdateTransactions>());
@@ -808,7 +783,28 @@ void main() {
       ]);
     });
 
-    test('aggregated card returns null when the person is unchanged', () {
+    test('person rename returns null when the person is unchanged', () {
+      final event = debtEditEventFor(const DebtPersonRename(person: 'Nam'), [
+        transaction,
+      ]);
+      expect(event, isNull);
+    });
+
+    test('unknown person rename stays a no-op when unchanged', () {
+      final unknown = _tx(
+        type: 'expense',
+        amount: 850000,
+        description: '',
+        category: lend,
+      );
+      final event = debtEditEventFor(
+        const DebtPersonRename(person: kUnknownDebtPerson),
+        [unknown],
+      );
+      expect(event, isNull);
+    });
+
+    test('person rename carries each transaction note through', () {
       final returned = _category('c2', kDebtReturnedCategoryName, 'income');
       final personTransactions = [
         _tx(
@@ -816,58 +812,27 @@ void main() {
           amount: 100000,
           description: 'Nam',
           category: lend,
+          notes: 'Tiền cọc',
         ),
         _tx(
           type: 'income',
           amount: 30000,
           description: 'Nam',
           category: returned,
+          notes: 'Trả phần đầu',
         ),
       ];
-      final entry = computeDebts(personTransactions).single;
 
       final event = debtEditEventFor(
-        entry,
+        const DebtPersonRename(person: 'Nam mới'),
         personTransactions,
-        const DebtEditUpdate(person: 'Nam'),
       );
-      expect(event, isNull);
+
+      final update = event! as UpdateTransactions;
+      expect(update.transactions.map((t) => t.notes).toList(), [
+        'Tiền cọc',
+        'Trả phần đầu',
+      ]);
     });
-
-    test(
-      'aggregated card carries each transaction note through the rename',
-      () {
-        final returned = _category('c2', kDebtReturnedCategoryName, 'income');
-        final personTransactions = [
-          _tx(
-            type: 'expense',
-            amount: 100000,
-            description: 'Nam',
-            category: lend,
-            notes: 'Tiền cọc',
-          ),
-          _tx(
-            type: 'income',
-            amount: 30000,
-            description: 'Nam',
-            category: returned,
-            notes: 'Trả phần đầu',
-          ),
-        ];
-        final entry = computeDebts(personTransactions).single;
-
-        final event = debtEditEventFor(
-          entry,
-          personTransactions,
-          const DebtEditUpdate(person: 'Nam mới'),
-        );
-
-        final update = event! as UpdateTransactions;
-        expect(update.transactions.map((t) => t.notes).toList(), [
-          'Tiền cọc',
-          'Trả phần đầu',
-        ]);
-      },
-    );
   });
 }

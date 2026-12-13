@@ -10,13 +10,15 @@ import '../../core/models/transaction_model.dart';
 import '../../core/services/debt_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
+import '../../core/widgets/date_picker_field.dart';
 import '../../core/widgets/shell_header.dart';
 import '../../core/widgets/skeleton_loader.dart';
+import 'debt_labels.dart';
 
 /// Sổ nợ screen (design sono.html) — a tab of the app shell.
 ///
 /// Debts are recorded through ordinary transactions carrying one of the
-/// three debt categories (Cho mượn / Được trả / Được mượn). Those
+/// four debt categories (Cho mượn / Được trả / Được mượn / Trả nợ). Those
 /// categories are hidden from the regular transaction form's picker; this
 /// screen is the only place that reads and writes them (via
 /// [DebtCategoryService], which seeds them on first open).
@@ -192,53 +194,39 @@ class _DebtViewState extends State<_DebtView> {
     );
   }
 
-  /// Opens the quick-edit dialog for one aggregated card and dispatches
-  /// the resulting update or delete. A single transaction behind the card
-  /// can be fully edited (person, amount, date, note); a multi-transaction
-  /// card only renames the person (applied to every debt transaction of
-  /// that person, in one bulk update). Deleting removes every debt
-  /// transaction behind the card.
+  /// Opens the per-person transaction list and dispatches the selected
+  /// row update or delete. Renaming the person remains a separate group
+  /// action so moving one row cannot silently split the person's ledger.
   Future<void> _editEntry(
     DebtEntry entry,
     List<TransactionModel> personTransactions,
   ) async {
     final result = await showDialog<DebtEditResult>(
       context: context,
-      builder: (_) =>
-          _EditDebtDialog(entry: entry, transactions: personTransactions),
+      builder: (_) => _DebtTransactionsDialog(
+        entry: entry,
+        transactions: personTransactions,
+      ),
     );
     if (result == null || !mounted) return;
 
-    if (result is DebtEditDelete) {
-      _deleteEntry(personTransactions);
-      return;
-    }
-    if (result is! DebtEditUpdate) return;
-
-    final event = debtEditEventFor(entry, personTransactions, result);
+    final event = debtEditEventFor(result, personTransactions);
     if (event == null) return;
 
     final userId = _currentUserId();
     if (userId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bạn cần đăng nhập để chỉnh sửa')),
+        SnackBar(
+          content: Text(
+            result is DebtTransactionDelete
+                ? 'Bạn cần đăng nhập để xóa khoản nợ'
+                : 'Bạn cần đăng nhập để chỉnh sửa',
+          ),
+        ),
       );
       return;
     }
     context.read<TransactionBloc>().add(event);
-  }
-
-  void _deleteEntry(List<TransactionModel> personTransactions) {
-    final userId = _currentUserId();
-    if (userId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bạn cần đăng nhập để xóa khoản nợ')),
-      );
-      return;
-    }
-    context.read<TransactionBloc>().add(
-      DeleteTransactions(transactions: personTransactions),
-    );
   }
 
   @override
@@ -305,40 +293,45 @@ class _DebtViewState extends State<_DebtView> {
 // ----------------------------------------------------------------------
 // Content — summary pair + net banner + filter chips + per-person cards
 // ----------------------------------------------------------------------
-/// Opens the editor for one aggregated card, carrying the raw debt
+/// Opens the transaction list for one person card, carrying the raw debt
 /// transactions behind it (person = transaction description).
 typedef DebtEntryEditor = void Function(
   DebtEntry entry,
   List<TransactionModel> transactions,
 );
 
-/// What the quick-edit dialog hands back: either an update with the new
-/// field values (amount/date/note only meaningful for single-transaction
-/// cards) or a delete request raised from the banner inside the dialog.
+/// Result returned by the per-person debt transaction list.
 sealed class DebtEditResult {
   const DebtEditResult();
 }
 
+/// One underlying debt transaction was edited.
 class DebtEditUpdate extends DebtEditResult {
-  final String person;
-
-  /// Null for aggregated cards (their amount is a net of several rows).
-  final double? amount;
-  final DateTime? date;
-
-  /// Null when cleared; empty means "no note".
-  final String? note;
+  final TransactionModel transaction;
+  final double amount;
+  final DateTime date;
+  final String note;
 
   const DebtEditUpdate({
-    required this.person,
-    this.amount,
-    this.date,
-    this.note,
+    required this.transaction,
+    required this.amount,
+    required this.date,
+    required this.note,
   });
 }
 
-class DebtEditDelete extends DebtEditResult {
-  const DebtEditDelete();
+/// One underlying debt transaction was deleted.
+class DebtTransactionDelete extends DebtEditResult {
+  final TransactionModel transaction;
+
+  const DebtTransactionDelete({required this.transaction});
+}
+
+/// The person label was changed for every transaction in the group.
+class DebtPersonRename extends DebtEditResult {
+  final String person;
+
+  const DebtPersonRename({required this.person});
 }
 
 /// What the "Đã trả" popup hands back: the amount that was paid back, on
@@ -351,65 +344,80 @@ class DebtRepayment {
   const DebtRepayment({required this.amount, required this.date, this.note});
 }
 
-/// Maps a saved edit dialog result to the bloc event to dispatch.
-///
-/// Single-transaction cards update that one transaction (person, amount,
-/// date, note); aggregated cards only rename the person — every debt
-/// transaction of that person goes into one bulk update, notes carried
-/// through untouched. Returns null when nothing changed.
+/// Maps a result from the transaction list to the bloc event to dispatch.
+/// Returns null when nothing changed or the transaction has no database ID.
 TransactionEvent? debtEditEventFor(
-  DebtEntry entry,
+  DebtEditResult result,
   List<TransactionModel> personTransactions,
-  DebtEditUpdate result,
 ) {
-  if (personTransactions.length == 1) {
-    final t = personTransactions.single;
-    final oldNote = (t.notes ?? '').trim();
-    final newNote = (result.note ?? '').trim();
-    final unchanged =
-        result.person == (t.description ?? '').trim() &&
-        result.amount == t.amount &&
-        result.date == t.transactionDate &&
-        newNote == oldNote;
-    if (unchanged) return null;
+  return switch (result) {
+    DebtEditUpdate() => _debtTransactionUpdateEvent(result),
+    DebtTransactionDelete() => _debtTransactionDeleteEvent(result),
+    DebtPersonRename() => _debtPersonRenameEvent(result, personTransactions),
+  };
+}
 
-    return UpdateTransaction(
-      transaction: TransactionModel(
-        id: t.id,
-        userId: t.userId,
-        amount: result.amount ?? t.amount,
-        type: t.type,
-        categoryId: t.categoryId,
-        description: result.person,
-        notes: newNote.isEmpty ? null : newNote,
-        transactionDate: result.date ?? t.transactionDate,
-        receiptImageUrl: t.receiptImageUrl,
-        createdAt: t.createdAt,
-        updatedAt: t.updatedAt,
-        category: t.category,
-      ),
-    );
-  }
+TransactionEvent? _debtTransactionUpdateEvent(DebtEditUpdate result) {
+  final transaction = result.transaction;
+  final oldNote = (transaction.notes ?? '').trim();
+  final newNote = result.note.trim();
+  final unchanged =
+      result.amount == transaction.amount &&
+      result.date == transaction.transactionDate &&
+      newNote == oldNote;
+  if (unchanged) return null;
 
-  // Aggregated card: only the person is editable — rename every debt
-  // transaction of this person in one bulk update.
-  if (result.person == entry.person) return null;
+  return UpdateTransaction(
+    transaction: TransactionModel(
+      id: transaction.id,
+      userId: transaction.userId,
+      amount: result.amount,
+      type: transaction.type,
+      categoryId: transaction.categoryId,
+      description: transaction.description,
+      notes: newNote.isEmpty ? null : newNote,
+      transactionDate: result.date,
+      receiptImageUrl: transaction.receiptImageUrl,
+      createdAt: transaction.createdAt,
+      updatedAt: transaction.updatedAt,
+      category: transaction.category,
+    ),
+  );
+}
+
+TransactionEvent? _debtTransactionDeleteEvent(DebtTransactionDelete result) {
+  final id = result.transaction.id;
+  if (id == null) return null;
+  return DeleteTransaction(id: id);
+}
+
+TransactionEvent? _debtPersonRenameEvent(
+  DebtPersonRename result,
+  List<TransactionModel> personTransactions,
+) {
+  final person = result.person.trim();
+  if (person.isEmpty || personTransactions.isEmpty) return null;
+  final unchanged = personTransactions.every(
+    (transaction) => debtPersonName(transaction.description) == person,
+  );
+  if (unchanged) return null;
+
   return UpdateTransactions(
     transactions: [
-      for (final t in personTransactions)
+      for (final transaction in personTransactions)
         TransactionModel(
-          id: t.id,
-          userId: t.userId,
-          amount: t.amount,
-          type: t.type,
-          categoryId: t.categoryId,
-          description: result.person,
-          notes: t.notes,
-          transactionDate: t.transactionDate,
-          receiptImageUrl: t.receiptImageUrl,
-          createdAt: t.createdAt,
-          updatedAt: t.updatedAt,
-          category: t.category,
+          id: transaction.id,
+          userId: transaction.userId,
+          amount: transaction.amount,
+          type: transaction.type,
+          categoryId: transaction.categoryId,
+          description: person,
+          notes: transaction.notes,
+          transactionDate: transaction.transactionDate,
+          receiptImageUrl: transaction.receiptImageUrl,
+          createdAt: transaction.createdAt,
+          updatedAt: transaction.updatedAt,
+          category: transaction.category,
         ),
     ],
   );
@@ -740,7 +748,8 @@ class _DebtPeopleOverview extends StatelessWidget {
   }
 }
 
-/// One person in the overview — name plus "còn nợ" and "đã trả".
+/// One person in the overview — name, outstanding balance and the amount
+/// already paid in each direction.
 class _DebtPersonRow extends StatelessWidget {
   final DebtEntry entry;
 
@@ -754,6 +763,7 @@ class _DebtPersonRow extends StatelessWidget {
 
     final settled = entry.settled;
     final isLend = entry.isLend;
+    final isBorrow = entry.isBorrow;
     final accent = settled
         ? colorScheme.onSurfaceVariant
         : (isLend ? colorScheme.secondary : colorScheme.primary);
@@ -761,49 +771,90 @@ class _DebtPersonRow extends StatelessWidget {
     final outstandingLabel = settled
         ? formatCurrency(0)
         : '${isLend ? '+' : '-'}${formatCurrency(entry.amount)}';
-    final repaidLabel = formatCurrency(entry.repaid);
+    final repaymentSummaries = <({String label, double amount})>[];
+
+    // The current net direction is always explicit, including a zero
+    // repayment. The opposite direction only appears when it has activity.
+    if (isLend) {
+      repaymentSummaries.add((
+        label: 'Họ đã trả tôi',
+        amount: entry.repaidToMe,
+      ));
+      if (entry.repaidByMe > 0) {
+        repaymentSummaries.add((
+          label: 'Tôi đã trả họ',
+          amount: entry.repaidByMe,
+        ));
+      }
+    } else if (isBorrow) {
+      repaymentSummaries.add((
+        label: 'Tôi đã trả họ',
+        amount: entry.repaidByMe,
+      ));
+      if (entry.repaidToMe > 0) {
+        repaymentSummaries.add((
+          label: 'Họ đã trả tôi',
+          amount: entry.repaidToMe,
+        ));
+      }
+    } else {
+      if (entry.repaidToMe > 0) {
+        repaymentSummaries.add((
+          label: 'Họ đã trả tôi',
+          amount: entry.repaidToMe,
+        ));
+      }
+      if (entry.repaidByMe > 0) {
+        repaymentSummaries.add((
+          label: 'Tôi đã trả họ',
+          amount: entry.repaidByMe,
+        ));
+      }
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: settled ? tokens.surfaceContainer : tokens.surfaceVariant,
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              entry.person.isEmpty ? '?' : entry.person[0].toUpperCase(),
-              style: theme.textTheme.labelLarge!.copyWith(color: accent),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  entry.person,
-                  style: theme.textTheme.labelLarge,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  settled
-                      ? 'Đã tất toán'
-                      : (isLend ? 'Còn nợ tôi' : 'Tôi còn nợ'),
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          Row(
             children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: settled
+                      ? tokens.surfaceContainer
+                      : tokens.surfaceVariant,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  entry.person.isEmpty ? '?' : entry.person[0].toUpperCase(),
+                  style: theme.textTheme.labelLarge!.copyWith(color: accent),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.person,
+                      style: theme.textTheme.labelLarge,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      settled
+                          ? 'Đã tất toán'
+                          : (isLend ? 'Còn nợ tôi' : 'Tôi còn nợ'),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
               Semantics(
                 label: '${entry.person} còn nợ $outstandingLabel',
                 child: Text(
@@ -811,17 +862,53 @@ class _DebtPersonRow extends StatelessWidget {
                   style: monoStyle(context, 14).copyWith(color: accent),
                 ),
               ),
-              const SizedBox(height: 2),
-              Semantics(
-                label: '${entry.person} đã trả $repaidLabel',
-                child: Text(
-                  'Đã trả $repaidLabel',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
             ],
           ),
+          if (repaymentSummaries.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.only(left: 42),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  for (final summary in repaymentSummaries)
+                    _DebtRepaymentSummary(
+                      person: entry.person,
+                      label: summary.label,
+                      amount: summary.amount,
+                    ),
+                ],
+              ),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+/// Direction-specific repayment total shown under a person in the overview.
+class _DebtRepaymentSummary extends StatelessWidget {
+  final String person;
+  final String label;
+  final double amount;
+
+  const _DebtRepaymentSummary({
+    required this.person,
+    required this.label,
+    required this.amount,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final amountLabel = formatCurrency(amount);
+    return Semantics(
+      label: '$person, $label $amountLabel',
+      excludeSemantics: true,
+      child: Text(
+        '$label: $amountLabel',
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     );
   }
@@ -966,11 +1053,11 @@ class _DebtCard extends StatelessWidget {
         ? 'Đã tất toán • ${dateFormat.format(entry.lastDate)}'
         : (isLend ? 'Cho vay' : 'Đi vay');
 
-    // The whole card is the edit affordance; the settle button inside
-    // wins its own taps (nested gesture arena).
+    // The whole card opens the person's transaction list; the settle button
+    // inside wins its own taps (nested gesture arena).
     return Semantics(
       button: true,
-      label: 'Chỉnh sửa khoản nợ ${entry.person}',
+      label: 'Xem khoản nợ của ${entry.person}',
       child: DesignCard(
         padding: EdgeInsets.zero,
         child: InkWell(
@@ -1236,57 +1323,282 @@ class _DebtError extends StatelessWidget {
 }
 
 // ----------------------------------------------------------------------
-// Quick-edit dialog (design chinhsuakhoanno.html) — person, amount, date
-// and note, plus delete with an in-dialog confirm banner. Amount, date
-// and note follow the single transaction behind the card; aggregated
-// cards (n > 1, which includes every settled card) only rename the
-// person, because their amount is a net of several rows and there is no
-// single row to edit. "Ngày hẹn trả" and the reminder switch are
-// design-only placeholders until the due-date/reminder feature ships.
+// Per-person debt transaction list — every underlying row can be edited
+// or deleted independently. Group-level deletion is intentionally absent.
 // ----------------------------------------------------------------------
-class _EditDebtDialog extends StatefulWidget {
+class _DebtTransactionsDialog extends StatelessWidget {
   final DebtEntry entry;
   final List<TransactionModel> transactions;
 
-  const _EditDebtDialog({required this.entry, required this.transactions});
+  const _DebtTransactionsDialog({
+    required this.entry,
+    required this.transactions,
+  });
+
+  Future<void> _editTransaction(
+    BuildContext context,
+    TransactionModel transaction,
+  ) async {
+    final result = await showDialog<DebtEditUpdate>(
+      context: context,
+      builder: (_) => _EditDebtTransactionDialog(
+        transaction: transaction,
+        person: entry.person,
+      ),
+    );
+    if (result == null || !context.mounted) return;
+    Navigator.of(context).pop(result);
+  }
+
+  Future<void> _deleteTransaction(
+    BuildContext context,
+    TransactionModel transaction,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => _DeleteDebtTransactionDialog(
+        transaction: transaction,
+        person: entry.person,
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    Navigator.of(context).pop(DebtTransactionDelete(transaction: transaction));
+  }
+
+  Future<void> _renamePerson(BuildContext context) async {
+    final person = await showDialog<String>(
+      context: context,
+      builder: (_) => _RenameDebtPersonDialog(initialPerson: entry.person),
+    );
+    if (person == null || !context.mounted) return;
+    Navigator.of(context).pop(DebtPersonRename(person: person));
+  }
 
   @override
-  State<_EditDebtDialog> createState() => _EditDebtDialogState();
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = DesignTokens.of(context);
+    final sortedTransactions = [...transactions]
+      ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+
+    return Dialog(
+      backgroundColor: tokens.surfaceLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 420,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Khoản nợ của ${entry.person}',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${transactions.length} khoản',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _renamePerson(context),
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                    child: const Text('Đổi tên'),
+                  ),
+                  IconButton(
+                    tooltip: 'Đóng',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Divider(color: colorScheme.outlineVariant),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: sortedTransactions.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final transaction = sortedTransactions[index];
+                    return _DebtTransactionRow(
+                      key: Key(
+                        'debt-transaction-row-${transaction.id ?? index}',
+                      ),
+                      transaction: transaction,
+                      onEdit: () => _editTransaction(context, transaction),
+                      onDelete: () => _deleteTransaction(context, transaction),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _EditDebtDialogState extends State<_EditDebtDialog> {
+class _DebtTransactionRow extends StatelessWidget {
+  final TransactionModel transaction;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  const _DebtTransactionRow({
+    super.key,
+    required this.transaction,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = DesignTokens.of(context);
+    final kind = debtRecordKindForCategory(transaction.category?.name);
+    final label = kind == null ? 'Khoản nợ' : debtKindLabels[kind]!;
+    final moneyIn =
+        kind != null && debtMoneyFlow(kind) == DebtMoneyFlow.moneyIn;
+    final amountColor = moneyIn ? colorScheme.secondary : colorScheme.primary;
+    final amountPrefix = moneyIn ? '+' : '-';
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tokens.surfaceLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: moneyIn ? tokens.surfaceLowest : tokens.surfaceVariant,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.receipt_long_outlined,
+                  size: 18,
+                  color: amountColor,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(label, style: theme.textTheme.labelLarge)),
+              const SizedBox(width: 8),
+              Text(
+                '$amountPrefix${formatCurrency(transaction.amount)}',
+                style: monoStyle(
+                  context,
+                  14,
+                ).copyWith(color: amountColor, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            DateFormat('dd/MM/yyyy').format(transaction.transactionDate),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if ((transaction.notes ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(transaction.notes!.trim(), style: theme.textTheme.bodyMedium),
+          ],
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton.icon(
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Sửa'),
+                style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+              ),
+              const SizedBox(width: 4),
+              TextButton.icon(
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Xóa'),
+                style: TextButton.styleFrom(
+                  foregroundColor: colorScheme.error,
+                  minimumSize: const Size(0, 44),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditDebtTransactionDialog extends StatefulWidget {
+  final TransactionModel transaction;
+  final String person;
+
+  const _EditDebtTransactionDialog({
+    required this.transaction,
+    required this.person,
+  });
+
+  @override
+  State<_EditDebtTransactionDialog> createState() =>
+      _EditDebtTransactionDialogState();
+}
+
+class _EditDebtTransactionDialogState
+    extends State<_EditDebtTransactionDialog> {
   static final NumberFormat _vnd = NumberFormat.decimalPattern('vi');
 
-  late final TextEditingController _personController;
   late final TextEditingController _amountController;
   late final TextEditingController _noteController;
   late DateTime _date;
 
-  /// Amount/date/note follow the single underlying transaction;
-  /// aggregated cards expose only the person field.
-  bool get _canEditDetails => widget.transactions.length == 1;
-
   @override
   void initState() {
     super.initState();
-    final single = widget.transactions.length == 1
-        ? widget.transactions.single
-        : null;
-    _personController = TextEditingController(text: widget.entry.person);
     _amountController = TextEditingController(
-      text: _vnd.format((single?.amount ?? widget.entry.amount).round()),
+      text: _vnd.format(widget.transaction.amount.round()),
     );
-    // groupDebtTransactionsByPerson keeps the query order (newest first),
-    // so the first row carries the newest note behind the card.
     _noteController = TextEditingController(
-      text: (single ?? widget.transactions.first).notes ?? '',
+      text: widget.transaction.notes ?? '',
     );
-    _date = single?.transactionDate ?? widget.entry.lastDate;
+    _date = widget.transaction.transactionDate;
   }
 
   @override
   void dispose() {
-    _personController.dispose();
     _amountController.dispose();
     _noteController.dispose();
     super.dispose();
@@ -1297,12 +1609,8 @@ class _EditDebtDialogState extends State<_EditDebtDialog> {
     return digits.isEmpty ? 0 : double.parse(digits);
   }
 
-  bool get _canSave {
-    if (_personController.text.trim().isEmpty) return false;
-    return !_canEditDetails || _amount > 0;
-  }
+  bool get _canSave => _amount > 0;
 
-  /// Live-groups the typed digits (vi_VN) so the field reads `500.000`.
   void _onAmountChanged(String raw) {
     final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
     final formatted = digits.isEmpty ? '' : _vnd.format(int.parse(digits));
@@ -1316,35 +1624,28 @@ class _EditDebtDialogState extends State<_EditDebtDialog> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
-    );
-    if (picked != null) {
-      setState(() {
-        // showDatePicker returns midnight — keep the recorded hour instead.
-        _date = DateTime(
-          picked.year,
-          picked.month,
-          picked.day,
-          _date.hour,
-          _date.minute,
-          _date.second,
-        );
-      });
-    }
+    final picked = await pickDate(context, initialDate: _date);
+    if (picked == null) return;
+    setState(() {
+      _date = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        _date.hour,
+        _date.minute,
+        _date.second,
+      );
+    });
   }
 
   void _save() {
     if (!_canSave) return;
     Navigator.of(context).pop(
       DebtEditUpdate(
-        person: _personController.text.trim(),
-        amount: _canEditDetails ? _amount : null,
-        date: _canEditDetails ? _date : null,
-        note: _canEditDetails ? _noteController.text.trim() : null,
+        transaction: widget.transaction,
+        amount: _amount,
+        date: _date,
+        note: _noteController.text.trim(),
       ),
     );
   }
@@ -1354,6 +1655,8 @@ class _EditDebtDialogState extends State<_EditDebtDialog> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final tokens = DesignTokens.of(context);
+    final kind = debtRecordKindForCategory(widget.transaction.category?.name);
+    final label = kind == null ? 'Khoản nợ' : debtKindLabels[kind]!;
 
     return Dialog(
       backgroundColor: tokens.surfaceLowest,
@@ -1371,23 +1674,119 @@ class _EditDebtDialogState extends State<_EditDebtDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeader(theme),
-                if (widget.entry.kind != null) ...[
-                  const SizedBox(height: 12),
-                  _buildTypeToggle(theme, tokens),
-                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Sửa khoản nợ',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Đóng',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 12),
-                _buildAmountCard(theme),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceLow,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: colorScheme.outlineVariant),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: theme.textTheme.labelLarge),
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.person,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 12),
-                _buildPersonField(theme),
+                Text('Số tiền', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 4),
+                TextField(
+                  key: const Key('debt-transaction-edit-amount'),
+                  controller: _amountController,
+                  keyboardType: TextInputType.number,
+                  style: theme.textTheme.titleLarge,
+                  decoration: const InputDecoration(
+                    suffixText: '₫',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: _onAmountChanged,
+                ),
                 const SizedBox(height: 12),
-                _buildDatesRow(theme),
+                Text('Ngày ghi nợ', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 4),
+                InkWell(
+                  key: const Key('debt-transaction-edit-date'),
+                  onTap: _pickDate,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceLow,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: colorScheme.outlineVariant),
+                    ),
+                    child: Text(
+                      DateFormat('dd/MM/yyyy').format(_date),
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 12),
-                _buildNoteField(theme),
-                const SizedBox(height: 12),
-                _buildReminderRow(theme),
+                Text('Ghi chú', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 4),
+                TextField(
+                  key: const Key('debt-transaction-edit-note'),
+                  controller: _noteController,
+                  maxLines: 3,
+                  style: theme.textTheme.bodyMedium,
+                  decoration: const InputDecoration(
+                    hintText: 'Ghi chú khoản nợ',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
                 const SizedBox(height: 16),
-                _buildFooter(theme, tokens),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                        ),
+                        child: const Text('Hủy'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _canSave ? _save : null,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                        ),
+                        child: const Text('Lưu'),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -1395,452 +1794,39 @@ class _EditDebtDialogState extends State<_EditDebtDialog> {
       ),
     );
   }
-
-  // ----------------------------------------------------------------
-  // Header — title + delete / close circles (design header)
-  // ----------------------------------------------------------------
-  Widget _buildHeader(ThemeData theme) {
-    final colorScheme = theme.colorScheme;
-    return Row(
-      children: [
-        Expanded(
-          child: Text('Chỉnh sửa khoản nợ', style: theme.textTheme.titleMedium),
-        ),
-        _iconButton(
-          tooltip: 'Xóa khoản nợ',
-          icon: Icons.delete_outline,
-          iconColor: colorScheme.error,
-          onTap: _confirmDelete,
-        ),
-        const SizedBox(width: 4),
-        _iconButton(
-          tooltip: 'Đóng',
-          icon: Icons.close,
-          iconColor: colorScheme.onSurfaceVariant,
-          onTap: () => Navigator.of(context).pop(),
-        ),
-      ],
-    );
-  }
-
-  Widget _iconButton({
-    required String tooltip,
-    required IconData icon,
-    required Color iconColor,
-    required VoidCallback onTap,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: DesignTokens.of(context).surfaceLow,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, size: 18, color: iconColor),
-        ),
-      ),
-    );
-  }
-
-  // ----------------------------------------------------------------
-  // Delete confirmation — a second dialog stacked on top of this one
-  // ----------------------------------------------------------------
-  Future<void> _confirmDelete() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => _DebtDeleteConfirmDialog(
-        entry: widget.entry,
-        transactionCount: widget.transactions.length,
-      ),
-    );
-    if (confirmed == true && mounted) {
-      Navigator.of(context).pop(const DebtEditDelete());
-    }
-  }
-
-  // ----------------------------------------------------------------
-  // Static direction indicator — the design's Cho vay / Đi vay toggle.
-  // Changing an existing debt's direction is not supported, so the
-  // current kind renders selected and nothing is interactive.
-  // ----------------------------------------------------------------
-  Widget _buildTypeToggle(ThemeData theme, DesignTokens tokens) {
-    final colorScheme = theme.colorScheme;
-    final isLend = widget.entry.kind == DebtKind.lend;
-
-    Widget segment(String label, bool selected, Color bg, Color fg) {
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: selected,
-          label: label,
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-              color: selected ? bg : Colors.transparent,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              label,
-              style: theme.textTheme.labelMedium!.copyWith(
-                color: selected ? fg : colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Semantics(
-      label: 'Loại khoản nợ',
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: tokens.surfaceLow,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: colorScheme.outlineVariant),
-        ),
-        child: Row(
-          children: [
-            segment(
-              'Cho vay',
-              isLend,
-              colorScheme.secondary,
-              colorScheme.onSecondary,
-            ),
-            const SizedBox(width: 4),
-            segment(
-              'Đi vay',
-              !isLend,
-              colorScheme.primary,
-              colorScheme.onPrimary,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ----------------------------------------------------------------
-  // Amount card — label + direction hint + big numeric input
-  // ----------------------------------------------------------------
-  Widget _buildAmountCard(ThemeData theme) {
-    final colorScheme = theme.colorScheme;
-    final kind = widget.entry.kind;
-    final hintColor = kind == DebtKind.lend
-        ? colorScheme.secondary
-        : colorScheme.primary;
-    final hint = kind == DebtKind.lend ? 'Bạn đưa tiền' : 'Bạn mượn tiền';
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Số tiền',
-                style: theme.textTheme.labelMedium!.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              if (kind != null)
-                Text(
-                  hint,
-                  style: theme.textTheme.bodySmall!.copyWith(color: hintColor),
-                ),
-            ],
-          ),
-          Semantics(
-            label: 'Số tiền khoản nợ: ${_vnd.format(_amount.round())} đồng',
-            child: TextField(
-              key: const Key('debt-edit-amount'),
-              controller: _amountController,
-              enabled: _canEditDetails,
-              keyboardType: TextInputType.number,
-              style: theme.textTheme.displayMedium!.copyWith(
-                color: kind == null ? colorScheme.onSurface : hintColor,
-              ),
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                suffixText: '₫',
-                suffixStyle: theme.textTheme.titleMedium!.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              onChanged: _onAmountChanged,
-            ),
-          ),
-          if (!_canEditDetails)
-            Text(
-              '${widget.transactions.length} giao dịch — '
-              'chỉ đổi được tên người',
-              style: theme.textTheme.bodySmall!.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  // ----------------------------------------------------------------
-  // Person field — icon + bordered input (design "Người liên quan")
-  // ----------------------------------------------------------------
-  Widget _buildPersonField(ThemeData theme) {
-    final colorScheme = theme.colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Người liên quan',
-          style: theme.textTheme.labelMedium!.copyWith(
-            color: colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 4),
-        TextField(
-          key: const Key('debt-edit-person'),
-          controller: _personController,
-          onChanged: (_) => setState(() {}),
-          textCapitalization: TextCapitalization.words,
-          style: theme.textTheme.bodyMedium,
-          decoration: InputDecoration(
-            prefixIcon: Icon(
-              Icons.person,
-              size: 20,
-              color: colorScheme.onSurfaceVariant,
-            ),
-            isDense: true,
-            filled: true,
-            fillColor: colorScheme.surface,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: colorScheme.outlineVariant),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: colorScheme.outlineVariant),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: colorScheme.primary),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ----------------------------------------------------------------
-  // Dates — recorded date (editable on single-transaction cards) next
-  // to the design-only due-date placeholder
-  // ----------------------------------------------------------------
-  Widget _buildDatesRow(ThemeData theme) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: _dateField(
-            theme: theme,
-            label: 'Ngày ghi nợ',
-            value: DateFormat('dd/MM/yyyy').format(_date),
-            onTap: _canEditDetails ? _pickDate : null,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _dateField(theme: theme, label: 'Ngày hẹn trả', value: '—'),
-        ),
-      ],
-    );
-  }
-
-  Widget _dateField({
-    required ThemeData theme,
-    required String label,
-    required String value,
-    VoidCallback? onTap,
-  }) {
-    final colorScheme = theme.colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: theme.textTheme.labelMedium!.copyWith(
-            color: colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 4),
-        InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: colorScheme.surface,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: colorScheme.outlineVariant),
-            ),
-            child: Text(
-              value,
-              style: theme.textTheme.bodySmall!.copyWith(
-                color: onTap == null
-                    ? colorScheme.onSurfaceVariant
-                    : colorScheme.onSurface,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ----------------------------------------------------------------
-  // Note — maps to the transactions.notes column
-  // ----------------------------------------------------------------
-  Widget _buildNoteField(ThemeData theme) {
-    final colorScheme = theme.colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Ghi chú',
-          style: theme.textTheme.labelMedium!.copyWith(
-            color: colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 4),
-        TextField(
-          key: const Key('debt-edit-note'),
-          controller: _noteController,
-          enabled: _canEditDetails,
-          style: theme.textTheme.bodyMedium,
-          decoration: InputDecoration(
-            isDense: true,
-            filled: true,
-            fillColor: colorScheme.surface,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: colorScheme.outlineVariant),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: colorScheme.outlineVariant),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: colorScheme.primary),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ----------------------------------------------------------------
-  // Reminder — design-only switch until notifications ship
-  // ----------------------------------------------------------------
-  Widget _buildReminderRow(ThemeData theme) {
-    final colorScheme = theme.colorScheme;
-    return Row(
-      children: [
-        Icon(Icons.notifications_active, size: 18, color: colorScheme.primary),
-        const SizedBox(width: 4),
-        Expanded(
-          child: Text(
-            'Nhắc khi đến hạn trả',
-            style: theme.textTheme.bodyMedium,
-          ),
-        ),
-        const Switch(value: false, onChanged: null),
-      ],
-    );
-  }
-
-  // ----------------------------------------------------------------
-  // Footer — cancel / update (design footer)
-  // ----------------------------------------------------------------
-  Widget _buildFooter(ThemeData theme, DesignTokens tokens) {
-    final colorScheme = theme.colorScheme;
-    return Container(
-      padding: const EdgeInsets.only(top: 12),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: () => Navigator.of(context).pop(),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: colorScheme.onSurface,
-                backgroundColor: tokens.surfaceLowest,
-                side: BorderSide(color: colorScheme.outlineVariant),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                minimumSize: const Size(0, 44),
-              ),
-              child: const Text('Hủy'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: FilledButton(
-              onPressed: _canSave ? _save : null,
-              style: FilledButton.styleFrom(
-                foregroundColor: colorScheme.onPrimary,
-                backgroundColor: colorScheme.primary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                minimumSize: const Size(0, 44),
-              ),
-              child: const Text('Cập nhật'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-/// Confirmation popup stacked on top of the edit dialog when the user
-/// taps the trash button. Pops with `true` when the delete was confirmed.
-class _DebtDeleteConfirmDialog extends StatelessWidget {
-  const _DebtDeleteConfirmDialog({
-    required this.entry,
-    required this.transactionCount,
-  });
+class _RenameDebtPersonDialog extends StatefulWidget {
+  final String initialPerson;
 
-  final DebtEntry entry;
-  final int transactionCount;
+  const _RenameDebtPersonDialog({required this.initialPerson});
 
-  static final NumberFormat _vnd = NumberFormat.decimalPattern('vi');
+  @override
+  State<_RenameDebtPersonDialog> createState() =>
+      _RenameDebtPersonDialogState();
+}
+
+class _RenameDebtPersonDialogState extends State<_RenameDebtPersonDialog> {
+  late final TextEditingController _personController;
+
+  @override
+  void initState() {
+    super.initState();
+    _personController = TextEditingController(text: widget.initialPerson);
+  }
+
+  @override
+  void dispose() {
+    _personController.dispose();
+    super.dispose();
+  }
+
+  bool get _canSave => _personController.text.trim().isNotEmpty;
+
+  void _save() {
+    if (!_canSave) return;
+    Navigator.of(context).pop(_personController.text.trim());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1848,77 +1834,77 @@ class _DebtDeleteConfirmDialog extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final tokens = DesignTokens.of(context);
 
-    return Dialog(
+    return AlertDialog(
       backgroundColor: tokens.surfaceLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colorScheme.outlineVariant),
-      ),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 358),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Xóa khoản nợ?', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 8),
-              Text(
-                'Khoản nợ ${_vnd.format(entry.amount.round())} ₫ với '
-                '${entry.person} sẽ bị xóa vĩnh viễn.',
-                style: theme.textTheme.bodyMedium,
-              ),
-              if (transactionCount > 1) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Toàn bộ $transactionCount giao dịch của khoản này '
-                  'cũng sẽ bị xóa.',
-                  style: theme.textTheme.bodySmall!.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(false),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: colorScheme.onSurface,
-                        backgroundColor: tokens.surfaceLowest,
-                        side: BorderSide(color: colorScheme.outlineVariant),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        minimumSize: const Size(0, 44),
-                      ),
-                      child: const Text('Giữ lại'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.of(context).pop(true),
-                      style: FilledButton.styleFrom(
-                        foregroundColor: colorScheme.onError,
-                        backgroundColor: colorScheme.error,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        minimumSize: const Size(0, 44),
-                      ),
-                      child: const Text('Xác nhận xóa'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+      title: const Text('Đổi tên người'),
+      content: TextField(
+        key: const Key('debt-rename-person'),
+        controller: _personController,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(
+          labelText: 'Tên người',
+          border: OutlineInputBorder(),
         ),
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) => _save(),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Hủy'),
+        ),
+        FilledButton(
+          onPressed: _canSave ? _save : null,
+          style: FilledButton.styleFrom(
+            foregroundColor: colorScheme.onPrimary,
+            backgroundColor: colorScheme.primary,
+          ),
+          child: const Text('Đổi tên'),
+        ),
+      ],
+    );
+  }
+}
+
+class _DeleteDebtTransactionDialog extends StatelessWidget {
+  final TransactionModel transaction;
+  final String person;
+
+  const _DeleteDebtTransactionDialog({
+    required this.transaction,
+    required this.person,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = DesignTokens.of(context);
+    final kind = debtRecordKindForCategory(transaction.category?.name);
+    final label = kind == null ? 'Khoản nợ' : debtKindLabels[kind]!;
+
+    return AlertDialog(
+      backgroundColor: tokens.surfaceLowest,
+      title: const Text('Xóa khoản nợ này?'),
+      content: Text(
+        '$label • ${formatCurrency(transaction.amount)} với $person '
+        'sẽ bị xóa vĩnh viễn.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Giữ lại'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          style: FilledButton.styleFrom(
+            foregroundColor: colorScheme.onError,
+            backgroundColor: colorScheme.error,
+          ),
+          child: const Text('Xóa khoản nợ'),
+        ),
+      ],
     );
   }
 }
@@ -1985,12 +1971,7 @@ class _RepayDebtDialogState extends State<_RepayDebtDialog> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
-    );
+    final picked = await pickDate(context, initialDate: _date);
     if (picked != null) {
       setState(() {
         // showDatePicker returns midnight — keep the recorded hour instead.

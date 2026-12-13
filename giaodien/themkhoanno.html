@@ -174,39 +174,24 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
     <form id="debt-entry-form" class="flex-1 flex flex-col justify-between gap-gutter-lg">
       <div class="flex flex-col gap-gutter-md">
 
-        <!-- Compact 2-Tier Selector: Vay / Trả -> Sub-options -->
-        <section aria-label="Phân loại vay và trả" class="flex flex-col gap-gutter-xs">
-          <!-- Tier 1: Vay / Trả -->
-          <div class="grid grid-cols-2 gap-gutter-xs p-gutter-xs bg-light-surface-container-low border border-light-outline-variant rounded-full" role="tablist" aria-label="Nhóm chính">
-            <button id="group-vay" type="button" role="tab" aria-selected="true" class="group-tab py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-body text-label-md transition-colors duration-state-change ease-state-change">
-              <span data-design-text-token="label-md">Vay</span>
-            </button>
-            <button id="group-tra" type="button" role="tab" aria-selected="false" class="group-tab py-gutter-xs rounded-full text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-md transition-colors duration-state-change ease-state-change">
-              <span data-design-text-token="label-md">Trả</span>
-            </button>
-          </div>
-
-          <!-- Tier 2: Sub-options for Vay -->
-          <div id="sub-vay" class="grid grid-cols-2 gap-gutter-xs">
-            <button type="button" data-hint="Vay • Cho vay" data-flow="out" aria-pressed="true" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-variant border border-light-primary text-light-primary font-body text-label-md transition-colors duration-state-change ease-state-change">
+        <!-- Compact grouped selector: all four debt actions stay visible. -->
+        <section aria-label="Loại khoản nợ" class="flex flex-col gap-gutter-xs">
+          <div id="debt-kind-options" class="grid grid-cols-2 gap-gutter-xs p-gutter-xs bg-light-surface-container-low border border-light-outline-variant rounded-xl">
+            <button type="button" data-hint="Tiền đi từ tôi" data-person-hint="Nhập tên người vay" data-flow="out" aria-pressed="true" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-variant border border-light-primary text-light-primary font-body text-label-md transition-colors duration-state-change ease-state-change">
               <span class="material-symbols-outlined text-[16px]" aria-hidden="true">call_made</span>
-              <span data-design-text-token="label-md">Cho vay</span>
+              <span data-design-text-token="label-md">Tôi cho vay</span>
             </button>
-            <button type="button" data-hint="Vay • Đi vay" data-flow="in" aria-pressed="false" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change">
+            <button type="button" data-hint="Tiền đến từ họ" data-person-hint="Nhập tên người cho vay" data-flow="in" aria-pressed="false" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change">
               <span class="material-symbols-outlined text-[16px]" aria-hidden="true">call_received</span>
-              <span data-design-text-token="label-md">Đi vay</span>
+              <span data-design-text-token="label-md">Tôi đi vay</span>
             </button>
-          </div>
-
-          <!-- Tier 2: Sub-options for Trả -->
-          <div id="sub-tra" class="hidden grid grid-cols-2 gap-gutter-xs">
-            <button type="button" data-hint="Trả • Trả lại tôi" data-flow="in" aria-pressed="false" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change">
+            <button type="button" data-hint="Tiền đến từ họ" data-person-hint="Nhập tên người đã trả tôi" data-flow="in" aria-pressed="false" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change">
               <span class="material-symbols-outlined text-[16px]" aria-hidden="true">savings</span>
-              <span data-design-text-token="label-md">Trả lại tôi</span>
+              <span data-design-text-token="label-md">Họ trả lại tôi</span>
             </button>
-            <button type="button" data-hint="Trả • Trả lại họ" data-flow="out" aria-pressed="false" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change">
+            <button type="button" data-hint="Tiền đi từ tôi" data-person-hint="Nhập tên người tôi đã trả lại" data-flow="out" aria-pressed="false" class="sub-type-btn flex items-center justify-center gap-gutter-xs py-gutter-sm px-gutter-md rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-label-md transition-colors duration-state-change ease-state-change">
               <span class="material-symbols-outlined text-[16px]" aria-hidden="true">payments</span>
-              <span data-design-text-token="label-md">Trả lại họ</span>
+              <span data-design-text-token="label-md">Tôi trả lại họ</span>
             </button>
           </div>
         </section>
@@ -216,7 +201,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         <article data-component-id="card-outlined" data-component-type="card" data-component-variant="outlined" class="w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
           <div class="flex items-center justify-between gap-gutter-sm">
             <label for="debt-amount-input" data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Số tiền</label>
-            <span id="debt-direction-hint" data-design-text-token="label-md" class="font-body text-label-md px-gutter-sm py-gutter-xs rounded-full bg-light-surface-variant text-light-primary">Vay • Cho vay</span>
+            <span id="debt-direction-hint" data-design-text-token="label-md" class="font-body text-label-md px-gutter-sm py-gutter-xs rounded-full bg-light-surface-variant text-light-primary">Tiền đi từ tôi</span>
           </div>
 
           <input id="debt-amount-input" type="text" inputmode="numeric" value="500.000 ₫" placeholder="0 ₫" aria-label="Số tiền khoản nợ" data-design-text-token="display-lg-mobile" class="w-full border-0 p-0 bg-transparent font-display text-display-lg-mobile text-light-primary tabular-nums focus:ring-0">
@@ -243,7 +228,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           <label for="person-name" data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Người liên quan</label>
           <div class="flex items-center gap-gutter-sm border border-light-outline-variant rounded bg-light-surface px-gutter-md py-gutter-sm focus-within:border-light-primary">
             <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant" aria-hidden="true">person</span>
-            <input id="person-name" type="text" required value="Nguyễn Hoàng Nam" placeholder="Nhập tên người vay hoặc cho vay" class="w-full border-0 p-0 bg-transparent font-body text-body-md text-light-on-surface focus:ring-0">
+            <input id="person-name" type="text" required value="Nguyễn Hoàng Nam" placeholder="Nhập tên người vay" class="w-full border-0 p-0 bg-transparent font-body text-body-md text-light-on-surface focus:ring-0">
           </div>
         </section>
 
@@ -296,15 +281,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
     (function () {
       var amountInput = document.getElementById('debt-amount-input');
       var hint = document.getElementById('debt-direction-hint');
-      var groupVay = document.getElementById('group-vay');
-      var groupTra = document.getElementById('group-tra');
-      var subVay = document.getElementById('sub-vay');
-      var subTra = document.getElementById('sub-tra');
+      var personInput = document.getElementById('person-name');
       var subBtns = document.querySelectorAll('.sub-type-btn');
 
       function activateSubBtn(btn) {
         var flow = btn.getAttribute('data-flow');
         var hintText = btn.getAttribute('data-hint');
+        var personHint = btn.getAttribute('data-person-hint');
 
         subBtns.forEach(function (b) {
           var active = b === btn;
@@ -325,6 +308,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         });
 
         hint.textContent = hintText;
+        personInput.placeholder = personHint;
         if (flow === 'in') {
           amountInput.classList.remove('text-light-primary');
           amountInput.classList.add('text-light-secondary');
@@ -338,30 +322,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         }
       }
 
-      function setGroup(isVay) {
-        groupVay.setAttribute('aria-selected', isVay ? 'true' : 'false');
-        groupTra.setAttribute('aria-selected', isVay ? 'false' : 'true');
-        if (isVay) {
-          groupVay.classList.add('bg-light-primary', 'text-light-on-primary');
-          groupVay.classList.remove('text-light-on-surface-variant', 'hover:bg-light-surface-container');
-          groupTra.classList.remove('bg-light-primary', 'text-light-on-primary');
-          groupTra.classList.add('text-light-on-surface-variant', 'hover:bg-light-surface-container');
-          subVay.classList.remove('hidden');
-          subTra.classList.add('hidden');
-          activateSubBtn(subVay.querySelector('.sub-type-btn'));
-        } else {
-          groupTra.classList.add('bg-light-primary', 'text-light-on-primary');
-          groupTra.classList.remove('text-light-on-surface-variant', 'hover:bg-light-surface-container');
-          groupVay.classList.remove('bg-light-primary', 'text-light-on-primary');
-          groupVay.classList.add('text-light-on-surface-variant', 'hover:bg-light-surface-container');
-          subTra.classList.remove('hidden');
-          subVay.classList.add('hidden');
-          activateSubBtn(subTra.querySelector('.sub-type-btn'));
-        }
-      }
-
-      groupVay.addEventListener('click', function () { setGroup(true); });
-      groupTra.addEventListener('click', function () { setGroup(false); });
       subBtns.forEach(function (btn) {
         btn.addEventListener('click', function () { activateSubBtn(btn); });
       });

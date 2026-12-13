@@ -11,6 +11,7 @@ import '../../core/models/transaction_model.dart';
 import '../../core/services/debt_service.dart' show isDebtCategoryName;
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart' show DesignCard, monoStyle;
+import '../../core/widgets/date_picker_field.dart';
 
 /// Quick-pick amounts shown as chips under the amount display (design:
 /// 50.000 / 100.000 / 200.000 / 500.000).
@@ -163,12 +164,7 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
-    );
+    final picked = await pickDate(context, initialDate: _selectedDate);
     if (picked != null) {
       setState(() {
         // showDatePicker returns midnight — keep the recorded hour instead.

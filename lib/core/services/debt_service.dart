@@ -25,6 +25,12 @@ const kDebtRepaidCategoryName = 'Trả nợ';
 /// Fallback person label when a debt transaction has no description.
 const kUnknownDebtPerson = 'Không rõ';
 
+/// Normalizes the person label used to group debt transactions.
+String debtPersonName(String? description) {
+  final person = (description ?? '').trim();
+  return person.isEmpty ? kUnknownDebtPerson : person;
+}
+
 bool isDebtCategoryName(String? name) =>
     name == kDebtLendCategoryName ||
     name == kDebtReturnedCategoryName ||
@@ -199,9 +205,7 @@ List<DebtEntry> computeDebts(List<TransactionModel> transactions) {
   for (final t in transactions) {
     final categoryName = t.category?.name;
     if (!isDebtCategoryName(categoryName)) continue;
-    final person = (t.description ?? '').trim().isEmpty
-        ? kUnknownDebtPerson
-        : t.description!.trim();
+    final person = debtPersonName(t.description);
 
     switch (categoryName) {
       case kDebtLendCategoryName:
@@ -305,9 +309,7 @@ Map<String, List<TransactionModel>> groupDebtTransactionsByPerson(
   final byPerson = <String, List<TransactionModel>>{};
   for (final t in transactions) {
     if (!isDebtCategoryName(t.category?.name)) continue;
-    final person = (t.description ?? '').trim().isEmpty
-        ? kUnknownDebtPerson
-        : t.description!.trim();
+    final person = debtPersonName(t.description);
     (byPerson[person] ??= []).add(t);
   }
   return byPerson;
@@ -350,8 +352,8 @@ CategoryModel? debtCreationCategoryFor({
   );
 }
 
-/// Creates the three debt-ledger categories for the signed-in user when
-/// they don't exist yet (idempotent) and returns the current trio.
+/// Creates the four debt-ledger categories for the signed-in user when
+/// they don't exist yet (idempotent) and returns the current set.
 ///
 /// Categories are user-owned (is_default = false) so RLS allows the
 /// insert; classification elsewhere matches by NAME.

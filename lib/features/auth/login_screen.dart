@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/blocs/auth/auth_bloc.dart';
+import '../../core/config/app_config.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart' show DesignCard;
 
@@ -172,7 +173,7 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            Text('Sổ Chi Tiêu', style: theme.textTheme.titleMedium),
+            Text(AppConfig.appName, style: theme.textTheme.titleMedium),
           ],
         ),
         const SizedBox(height: 16),

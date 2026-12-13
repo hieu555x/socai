@@ -10,13 +10,13 @@ import '../../core/models/transaction_model.dart';
 import '../../core/services/debt_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
+import '../../core/widgets/date_picker_field.dart';
+import 'debt_labels.dart';
 
 /// "Thêm khoản nợ" screen (design themkhoanno.html) — pushed from the
 /// Sổ nợ screen.
 ///
-/// The form shows the two groups (VAY — Cho vay / Đi vay, TRẢ — Trả lại tôi
-/// / Trả lại họ) as group tabs plus four entry tags that are all on screen
-/// at once; picking an entry from the other group moves the tab with it.
+/// The form shows all four debt entries together in one grouped selector.
 /// Each entry maps to one debt category — 'Cho mượn' expense, 'Được mượn'
 /// income, 'Được trả' income or 'Trả nợ' expense. The person goes into the
 /// transaction description — that is how the ledger groups debts.
@@ -29,33 +29,11 @@ class AddDebtScreen extends StatelessWidget {
   }
 }
 
-/// Titles of the two big groups.
-const Map<DebtRecordGroup, String> _groupLabels = {
-  DebtRecordGroup.lending: 'Vay',
-  DebtRecordGroup.repayment: 'Trả',
-};
-
-const Map<DebtRecordKind, String> _kindLabels = {
-  DebtRecordKind.lend: 'Cho vay',
-  DebtRecordKind.borrow: 'Đi vay',
-  DebtRecordKind.repaidToMe: 'Trả lại tôi',
-  DebtRecordKind.repaidByMe: 'Trả lại họ',
-};
-
 const Map<DebtRecordKind, IconData> _kindIcons = {
   DebtRecordKind.lend: Icons.call_made,
   DebtRecordKind.borrow: Icons.call_received,
   DebtRecordKind.repaidToMe: Icons.savings,
   DebtRecordKind.repaidByMe: Icons.payments,
-};
-
-/// Direction hints — the group prefix keeps the flow readable next to the
-/// amount.
-const Map<DebtRecordKind, String> _amountHints = {
-  DebtRecordKind.lend: 'Vay • Cho vay',
-  DebtRecordKind.borrow: 'Vay • Đi vay',
-  DebtRecordKind.repaidToMe: 'Trả • Trả lại tôi',
-  DebtRecordKind.repaidByMe: 'Trả • Trả lại họ',
 };
 
 /// Vertical gap between a field label and its input.
@@ -71,13 +49,6 @@ const List<DebtRecordKind> _allKinds = [
 
 /// How many entries share one row.
 const int _kindsPerRow = 2;
-
-const Map<DebtRecordKind, String> _personHints = {
-  DebtRecordKind.lend: 'Nhập tên người vay hoặc cho vay',
-  DebtRecordKind.borrow: 'Nhập tên người vay hoặc cho vay',
-  DebtRecordKind.repaidToMe: 'Nhập tên người đã trả bạn',
-  DebtRecordKind.repaidByMe: 'Nhập tên người bạn đã trả',
-};
 
 class _AddDebtView extends StatefulWidget {
   const _AddDebtView();
@@ -154,12 +125,7 @@ class _AddDebtViewState extends State<_AddDebtView> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
-    );
+    final picked = await pickDate(context, initialDate: _date);
     if (picked != null) {
       setState(() {
         // showDatePicker returns midnight — keep the recorded hour instead.
@@ -333,9 +299,7 @@ class _AddDebtViewState extends State<_AddDebtView> {
   }
 
   // ------------------------------------------------------------------
-  // Selector — the group tabs (Vay / Trả) on top and ALL four entries
-  // below them. Every tag stays on screen: the tabs are a shortcut to a
-  // group, not a filter that hides the other entries.
+  // Selector — all four entries grouped in one compact 2×2 block.
   // ------------------------------------------------------------------
   Widget _buildKindSelector(
     BuildContext context,
@@ -343,90 +307,47 @@ class _AddDebtViewState extends State<_AddDebtView> {
     DesignTokens tokens,
   ) {
     final colorScheme = theme.colorScheme;
-    final activeGroup = _kind.group;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // The four entries in two rows — all visible at once.
-        for (var row = 0; row < _kindsPerRow; row++) ...[
-          if (row > 0) const SizedBox(height: 4),
-          Row(
-            children: [
-              for (var col = 0; col < _kindsPerRow; col++) ...[
-                Expanded(
-                  child: _buildEntryButton(
-                    context,
-                    theme,
-                    tokens,
-                    _allKinds[row * _kindsPerRow + col],
-                  ),
-                ),
-                if (col != _kindsPerRow - 1) const SizedBox(width: 4),
-              ],
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-
-  /// The two entries that belong to a group.
-  List<DebtRecordKind> _kindsOf(DebtRecordGroup group) => switch (group) {
-    DebtRecordGroup.lending => const [
-      DebtRecordKind.lend,
-      DebtRecordKind.borrow,
-    ],
-    DebtRecordGroup.repayment => const [
-      DebtRecordKind.repaidToMe,
-      DebtRecordKind.repaidByMe,
-    ],
-  };
-
-  // ------------------------------------------------------------------
-  // Group tab — the tier-1 pill. The active tab is filled with the
-  // primary colour, like the design's segmented control.
-  // ------------------------------------------------------------------
-  Widget _buildGroupTab(
-    BuildContext context,
-    ThemeData theme, {
-    required DebtRecordGroup group,
-    required bool selected,
-  }) {
-    final colorScheme = theme.colorScheme;
     return Semantics(
-      button: true,
-      selected: selected,
-      child: InkWell(
-        onTap: () => _selectGroup(group),
-        borderRadius: BorderRadius.circular(999),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? colorScheme.primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(
-            _groupLabels[group]!,
-            style: theme.textTheme.labelMedium!.copyWith(
-              color: selected
-                  ? colorScheme.onPrimary
-                  : colorScheme.onSurfaceVariant,
-            ),
-          ),
+      container: true,
+      label: 'Loại khoản nợ',
+      explicitChildNodes: true,
+      child: Container(
+        key: const Key('add-debt-kind-group'),
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: tokens.surfaceLow,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colorScheme.outlineVariant),
+        ),
+        child: Column(
+          children: [
+            for (
+              var row = 0;
+              row < _allKinds.length ~/ _kindsPerRow;
+              row++
+            ) ...[
+              if (row > 0) const SizedBox(height: 4),
+              Row(
+                children: [
+                  for (var col = 0; col < _kindsPerRow; col++) ...[
+                    Expanded(
+                      child: _buildEntryButton(
+                        context,
+                        theme,
+                        tokens,
+                        _allKinds[row * _kindsPerRow + col],
+                      ),
+                    ),
+                    if (col != _kindsPerRow - 1) const SizedBox(width: 4),
+                  ],
+                ],
+              ),
+            ],
+          ],
         ),
       ),
     );
-  }
-
-  /// Switching the group keeps the first entry of that group selected —
-  /// the tier-2 row always shows an active option.
-  void _selectGroup(DebtRecordGroup group) {
-    if (_kind.group == group) return;
-    setState(() => _kind = _kindsOf(group).first);
   }
 
   // ------------------------------------------------------------------
@@ -449,14 +370,15 @@ class _AddDebtViewState extends State<_AddDebtView> {
     return Semantics(
       button: true,
       selected: selected,
-      label: _kindLabels[kind],
+      label: debtKindLabels[kind],
       child: InkWell(
         onTap: () => setState(() => _kind = kind),
         borderRadius: BorderRadius.circular(999),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          constraints: const BoxConstraints(minHeight: 44),
           decoration: BoxDecoration(
             color: selected
                 ? (flowColor == colorScheme.primary
@@ -479,9 +401,10 @@ class _AddDebtViewState extends State<_AddDebtView> {
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
-                  _kindLabels[kind]!,
-                  maxLines: 1,
+                  debtKindLabels[kind]!,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
                   style: theme.textTheme.labelMedium!.copyWith(
                     color: selected ? flowColor : colorScheme.onSurfaceVariant,
                   ),
@@ -507,10 +430,12 @@ class _AddDebtViewState extends State<_AddDebtView> {
     final moneyIn = debtMoneyFlow(_kind) == DebtMoneyFlow.moneyIn;
 
     return DesignCard(
+      key: const Key('add-debt-amount-card'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
                 child: Text(
@@ -522,23 +447,29 @@ class _AddDebtViewState extends State<_AddDebtView> {
               ),
               const SizedBox(width: 8),
               Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: moneyIn ? tokens.surfaceLow : tokens.surfaceVariant,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    _amountHints[_kind]!,
-                    style: theme.textTheme.labelMedium!.copyWith(
-                      color: flowColor,
+                child: Transform.translate(
+                  offset: const Offset(8, 0),
+                  child: Container(
+                    key: const Key('add-debt-amount-hint'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
+                    decoration: BoxDecoration(
+                      color: moneyIn
+                          ? tokens.surfaceLow
+                          : tokens.surfaceVariant,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      debtAmountHints[_kind]!,
+                      style: theme.textTheme.labelMedium!.copyWith(
+                        color: flowColor,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                    ),
                   ),
                 ),
               ),
@@ -632,7 +563,7 @@ class _AddDebtViewState extends State<_AddDebtView> {
                 width: 24,
                 height: 24,
               ),
-              hintText: _personHints[_kind],
+              hintText: debtPersonHints[_kind],
               filled: true,
               fillColor: colorScheme.surface,
               isDense: true,

@@ -8,6 +8,7 @@ import 'core/blocs/category/category_cubit.dart';
 import 'core/blocs/theme/theme_bloc.dart';
 import 'core/blocs/theme/theme_state.dart';
 import 'core/blocs/transaction/transaction_bloc.dart';
+import 'core/config/app_config.dart';
 import 'core/config/supabase_config.dart';
 import 'core/routing/app_router.dart';
 import 'core/theme/app_theme.dart';
@@ -97,7 +98,7 @@ class MyApp extends StatelessWidget {
               : AccentColor.terracotta;
           return MaterialApp.router(
             debugShowCheckedModeBanner: false,
-            title: 'MyFinances',
+            title: AppConfig.appName,
             // Accent-aware themes — switching "Màu sắc chủ đạo" in
             // Settings recolors every screen instantly.
             theme: AppTheme.forAccent(accent, Brightness.light),

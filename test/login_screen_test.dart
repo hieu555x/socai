@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:socai/features/auth/login_screen.dart';
 import 'package:socai/core/blocs/auth/auth_bloc.dart';
+import 'package:socai/core/config/app_config.dart';
 import 'package:socai/core/theme/app_theme.dart';
 
 void main() {
@@ -18,7 +19,7 @@ void main() {
     await tester.pump();
 
     // Brand + welcome (design dangnhap.html)
-    expect(find.text('Sổ Chi Tiêu'), findsOneWidget);
+    expect(find.text(AppConfig.appName), findsOneWidget);
     expect(find.text('Chào mừng trở lại'), findsOneWidget);
 
     // Login form fields

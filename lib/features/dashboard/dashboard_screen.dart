@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/blocs/transaction/transaction_bloc.dart';
+import '../../core/config/app_config.dart';
 import '../../core/models/transaction_model.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/dashboard_widgets.dart';
@@ -151,7 +152,7 @@ class _DashboardContentState extends State<_DashboardContent> {
   // ------------------------------------------------------------------
   Widget _buildHeader(BuildContext context) {
     return ShellHeader(
-      title: 'Sổ Chi Tiêu',
+      title: AppConfig.appName,
       trailing: FilledButton.icon(
         onPressed: () =>
             context.push('/add-transaction', extra: {'type': 'expense'}),
